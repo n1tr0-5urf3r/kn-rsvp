@@ -28,7 +28,7 @@ variables:
 
 backend_verify:
   stage: verify
-  image: rust:1.100.0-trixie
+  image: rust:1.100.1-trixie
   cache:
     key: cargo-${CI_DEFAULT_BRANCH}
     unprotect: true
