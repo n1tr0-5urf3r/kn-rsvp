@@ -1,8 +1,13 @@
 use axum::Router;
-use utoipa::OpenApi;
+use utoipa::{
+    Modify, OpenApi,
+    openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme},
+};
 use utoipa_swagger_ui::SwaggerUi;
 
-use crate::{AppState, auth, bookings, caldav, devices, error, management, ports, settings};
+use crate::{
+    AppState, auth, bookings, caldav, devices, error, management, ports, settings, tokens,
+};
 
 pub fn router() -> Router<AppState> {
     SwaggerUi::new("/swagger-ui")
@@ -57,9 +62,14 @@ pub fn openapi_json() -> String {
         management::ports::update_port,
         management::ports::import_switch,
         bookings::list_bookings,
+        bookings::get_booking,
+        bookings::availability,
         bookings::create_booking,
         bookings::update_booking,
         bookings::delete_booking,
+        tokens::list_tokens,
+        tokens::create_token,
+        tokens::delete_token,
         settings::get_settings,
         settings::put_settings,
         caldav::list_calendars,
@@ -123,6 +133,12 @@ pub fn openapi_json() -> String {
             bookings::BookingsResponse,
             bookings::CreateBookingRequest,
             bookings::UpdateBookingRequest,
+            bookings::AvailabilityResponse,
+            bookings::ResourceAvailability,
+            tokens::ApiTokenView,
+            tokens::ApiTokensResponse,
+            tokens::CreateApiTokenRequest,
+            tokens::CreatedApiTokenResponse,
             settings::SettingsResponse,
             settings::UpdateSettingsRequest,
             caldav::CalendarView,
@@ -138,11 +154,39 @@ pub fn openapi_json() -> String {
     tags(
         (name = "auth", description = "Authentication"),
         (name = "devices", description = "Servers, NICs, and Tofinos"),
-        (name = "bookings", description = "Tofino and reservable-server bookings"),
+        (name = "bookings", description = "Tofino and reservable-server bookings and availability"),
+        (name = "tokens", description = "Personal API tokens (browser session only)"),
         (name = "admin", description = "Admin management"),
         (name = "caldav", description = "CalDAV sync administration"),
         (name = "management", description = "Management switches, ports, and VLANs (admin-only)"),
         (name = "misc", description = "Miscellaneous")
-    )
+    ),
+    modifiers(&SecuritySchemes)
 )]
 struct ApiDoc;
+
+/// Declares the two ways to authenticate: the browser session cookie and a
+/// personal API token sent as `Authorization: Bearer rsvp_…`.
+struct SecuritySchemes;
+
+impl Modify for SecuritySchemes {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "api_token",
+            SecurityScheme::Http(
+                HttpBuilder::new()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .description(Some(
+                        "Personal API token created on the Account page. Acts as its owner \
+                         without admin rights.",
+                    ))
+                    .build(),
+            ),
+        );
+        components.add_security_scheme(
+            "session_cookie",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new(auth::SESSION_COOKIE))),
+        );
+    }
+}

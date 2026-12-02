@@ -484,6 +484,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["availability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bookings": {
         parameters: {
             query?: never;
@@ -507,7 +523,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["get_booking"];
         put?: never;
         post?: never;
         delete: operations["delete_booking"];
@@ -628,6 +644,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_tokens"];
+        put?: never;
+        post: operations["create_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["delete_token"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vlans": {
         parameters: {
             query?: never;
@@ -648,6 +696,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ApiTokenView: {
+            /** Format: int64 */
+            created_at: number;
+            /**
+             * Format: int64
+             * @description `null` = never expires.
+             */
+            expires_at?: number | null;
+            id: string;
+            /** Format: int64 */
+            last_used_at?: number | null;
+            name: string;
+            /** @description Leading characters of the secret, to recognise the token. */
+            prefix: string;
+        };
+        ApiTokensResponse: {
+            tokens: components["schemas"]["ApiTokenView"][];
+        };
+        AvailabilityResponse: {
+            /** Format: int64 */
+            from: number;
+            /** @description Every active Tofino and reservable server (or just the requested one). */
+            resources: components["schemas"]["ResourceAvailability"][];
+            /** Format: int64 */
+            to: number;
+        };
         BookingView: {
             comment: string;
             /** Format: int64 */
@@ -703,14 +777,24 @@ export interface components {
         CalendarsResponse: {
             calendars: components["schemas"]["CalendarView"][];
         };
+        CreateApiTokenRequest: {
+            /**
+             * Format: int32
+             * @description Lifetime in days (1–3650); omit or `null` for a token that never expires.
+             */
+            expires_in_days?: number | null;
+            name: string;
+        };
         CreateBookingRequest: {
             comment?: string | null;
             /** Format: int64 */
             end_ts: number;
+            /** @description Name of an active Tofino or reservable server, as an alternative to the ids. */
+            resource?: string | null;
             server_id?: string | null;
             /** Format: int64 */
             start_ts: number;
-            /** @description Set exactly one of `tofino_id` and `server_id`. */
+            /** @description Set exactly one of `tofino_id`, `server_id`, and `resource`. */
             tofino_id?: string | null;
         };
         CreateCalendarRequest: {
@@ -796,10 +880,16 @@ export interface components {
             /** Format: int64 */
             vlan_id: number;
         };
+        CreatedApiTokenResponse: {
+            /** @description The plaintext token. Returned exactly once; only a digest is stored. */
+            secret: string;
+            token: components["schemas"]["ApiTokenView"];
+        };
         CurrentUser: {
             display_name: string;
             email?: string | null;
             id: string;
+            /** @description Always `false` for requests authenticated with an API token. */
             is_admin: boolean;
             username: string;
         };
@@ -1078,6 +1168,16 @@ export interface components {
             status: string;
             /** Format: int64 */
             updated_at: number;
+        };
+        ResourceAvailability: {
+            /** @description Bookings overlapping the window, ordered by start. */
+            conflicts: components["schemas"]["BookingView"][];
+            /** @description `true` when no booking overlaps the requested window. */
+            free: boolean;
+            name: string;
+            resource_id: string;
+            /** @description `tofino` or `server`. */
+            resource_type: string;
         };
         ResyncResponse: {
             /**
@@ -2330,12 +2430,57 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description The signed-in user, or `null` when unauthenticated */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+        };
+    };
+    availability: {
+        parameters: {
+            query: {
+                /** @description Window start (unix seconds). */
+                from: number;
+                /** @description Window end (unix seconds), after `from`. */
+                to: number;
+                /** @description Only the Tofino or server with this name. */
+                resource?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilityResponse"];
+                };
+            };
+            /** @description Invalid window */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No bookable resource with that name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2349,6 +2494,10 @@ export interface operations {
                 to?: number | null;
                 tofino_id?: string | null;
                 server_id?: string | null;
+                /** @description Only bookings of the Tofino or server with this name. */
+                resource?: string | null;
+                /** @description Only the caller's own bookings. */
+                mine?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -2387,8 +2536,17 @@ export interface operations {
                     "application/json": components["schemas"]["BookingView"];
                 };
             };
-            /** @description Invalid alignment, range, or duration */
+            /** @description Invalid alignment, range, duration, or resource selection */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Resource not found or not bookable */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2398,6 +2556,36 @@ export interface operations {
             };
             /** @description Overlaps existing booking */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_booking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingView"];
+                };
+            };
+            /** @description No such booking */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2424,6 +2612,24 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Not the booking owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such booking */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -2596,6 +2802,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TofinosResponse"];
+                };
+            };
+        };
+    };
+    list_tokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiTokensResponse"];
+                };
+            };
+            /** @description API tokens cannot manage tokens */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateApiTokenRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedApiTokenResponse"];
+                };
+            };
+            /** @description Invalid name or lifetime */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description API tokens cannot manage tokens */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Token id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description API tokens cannot manage tokens */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such token for this user */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

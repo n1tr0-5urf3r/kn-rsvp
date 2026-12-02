@@ -31,6 +31,11 @@ use crate::{
 };
 
 pub const SESSION_COOKIE: &str = "rsvp_session";
+/// Prefix of personal API tokens, so they are easy to recognise in configs and
+/// secret scanners.
+pub const API_TOKEN_PREFIX: &str = "rsvp_";
+/// `last_used_at` of an API token is refreshed at most this often.
+const API_TOKEN_TOUCH_INTERVAL_SECONDS: i64 = 60;
 const PENDING_OAUTH_TTL_SECONDS: i64 = 600;
 
 pub fn router() -> Router<AppState> {
@@ -51,24 +56,73 @@ pub struct PendingOAuth {
     pub expires_at: i64,
 }
 
+/// How the current request was authenticated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AuthMethod {
+    #[default]
+    Session,
+    ApiToken,
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct CurrentUser {
     pub id: String,
     pub username: String,
     pub display_name: String,
     pub email: Option<String>,
+    /// Always `false` for requests authenticated with an API token.
     pub is_admin: bool,
+    #[serde(skip)]
+    #[schema(ignore)]
+    pub auth: AuthMethod,
 }
 
 /// Extractor for an authenticated user; rejects with 401 when the session is
-/// missing, expired, or revoked.
+/// missing, expired, or revoked. An `Authorization: Bearer` header takes
+/// precedence over the session cookie: an invalid token is rejected outright
+/// instead of silently falling back to the cookie.
 impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let token = session_token_from_parts(parts).ok_or(ApiError::Unauthorized)?;
-        load_user_from_session(state, &token).await
+        authenticate(parts, state).await
     }
+}
+
+async fn authenticate(parts: &Parts, state: &AppState) -> ApiResult<CurrentUser> {
+    if let Some(header) = parts.headers.get(axum::http::header::AUTHORIZATION) {
+        let token = header
+            .to_str()
+            .ok()
+            .and_then(bearer_token)
+            .ok_or(ApiError::Unauthorized)?;
+        return load_user_from_api_token(state, token).await;
+    }
+    let token = session_token_from_parts(parts).ok_or(ApiError::Unauthorized)?;
+    load_user_from_session(state, &token).await
+}
+
+/// Extractor for a user signed in through the browser session; rejects API
+/// tokens with 403 so a leaked token cannot mint or revoke tokens.
+pub struct SessionUser(pub CurrentUser);
+
+impl FromRequestParts<AppState> for SessionUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let user = CurrentUser::from_request_parts(parts, state).await?;
+        if user.auth != AuthMethod::Session {
+            return Err(ApiError::Forbidden);
+        }
+        Ok(SessionUser(user))
+    }
+}
+
+/// Parses `Bearer <token>` (scheme case-insensitive).
+fn bearer_token(value: &str) -> Option<&str> {
+    let (scheme, token) = value.trim().split_once(' ')?;
+    let token = token.trim();
+    (scheme.eq_ignore_ascii_case("bearer") && !token.is_empty()).then_some(token)
 }
 
 /// Extractor that additionally requires `is_admin`; rejects with 403 for
@@ -382,13 +436,11 @@ pub(crate) async fn logout(
     get,
     path = "/api/v1/auth/me",
     tag = "auth",
-    responses((status = 200, body = MeResponse))
+    security(("api_token" = []), ("session_cookie" = []), ()),
+    responses((status = 200, description = "The signed-in user, or `null` when unauthenticated", body = MeResponse))
 )]
 pub(crate) async fn me(State(state): State<AppState>, parts: Parts) -> ApiResult<Json<MeResponse>> {
-    let user = match session_token_from_parts(&parts) {
-        Some(token) => load_user_from_session(&state, &token).await.ok(),
-        None => None,
-    };
+    let user = authenticate(&parts, &state).await.ok();
     Ok(Json(MeResponse { user }))
 }
 
@@ -485,6 +537,45 @@ async fn load_user_from_session(state: &AppState, token: &str) -> ApiResult<Curr
         display_name,
         email,
         is_admin: is_admin != 0,
+        auth: AuthMethod::Session,
+    })
+}
+
+/// Resolves a personal API token. Token requests never carry admin rights,
+/// whatever the owner's role.
+async fn load_user_from_api_token(state: &AppState, token: &str) -> ApiResult<CurrentUser> {
+    if !token.starts_with(API_TOKEN_PREFIX) {
+        return Err(ApiError::Unauthorized);
+    }
+    let hash = hash_session(&state.config.session_secret, token);
+    let now = now_ts();
+    let row: Option<(String, String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT t.id, u.id, u.username, u.display_name, u.email
+         FROM api_tokens t
+         JOIN users u ON u.id = t.user_id
+         WHERE t.token_hash = ? AND (t.expires_at IS NULL OR t.expires_at > ?)",
+    )
+    .bind(hash)
+    .bind(now)
+    .fetch_optional(&state.db)
+    .await?;
+    let (token_id, id, username, display_name, email) = row.ok_or(ApiError::Unauthorized)?;
+    sqlx::query(
+        "UPDATE api_tokens SET last_used_at = ?
+         WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)",
+    )
+    .bind(now)
+    .bind(&token_id)
+    .bind(now - API_TOKEN_TOUCH_INTERVAL_SECONDS)
+    .execute(&state.db)
+    .await?;
+    Ok(CurrentUser {
+        id,
+        username,
+        display_name,
+        email,
+        is_admin: false,
+        auth: AuthMethod::ApiToken,
     })
 }
 
@@ -590,13 +681,13 @@ fn cookie(
         .build()
 }
 
-fn random_token() -> String {
+pub(crate) fn random_token() -> String {
     let mut bytes = [0_u8; 32];
     rand::fill(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn hash_session(secret: &str, token: &str) -> String {
+pub(crate) fn hash_session(secret: &str, token: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(secret.as_bytes());
     hasher.update(b":");
@@ -611,6 +702,17 @@ pub type PendingOAuthMap = HashMap<String, PendingOAuth>;
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn bearer_token_parsing() {
+        assert_eq!(bearer_token("Bearer rsvp_abc"), Some("rsvp_abc"));
+        assert_eq!(bearer_token("bearer rsvp_abc"), Some("rsvp_abc"));
+        assert_eq!(bearer_token("BEARER  rsvp_abc "), Some("rsvp_abc"));
+        assert_eq!(bearer_token("Basic dXNlcjpwYXNz"), None);
+        assert_eq!(bearer_token("Bearer "), None);
+        assert_eq!(bearer_token("Bearer"), None);
+        assert_eq!(bearer_token(""), None);
+    }
 
     #[test]
     fn normalize_group_name_strips_non_alphanumerics_and_lowercases() {

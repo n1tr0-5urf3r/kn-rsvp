@@ -18,6 +18,9 @@ pub enum ApiError {
     Conflict(String),
     #[error("not found")]
     NotFound,
+    /// 404 with a caller-facing explanation.
+    #[error("{0}")]
+    NotFoundMessage(String),
     #[error("upstream service error")]
     Upstream,
     #[error(transparent)]
@@ -51,7 +54,7 @@ impl IntoResponse for ApiError {
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::Conflict(_) => StatusCode::CONFLICT,
-            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::NotFound | Self::NotFoundMessage(_) => StatusCode::NOT_FOUND,
             Self::Upstream => StatusCode::BAD_GATEWAY,
             Self::Sqlx(_) | Self::Other(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };

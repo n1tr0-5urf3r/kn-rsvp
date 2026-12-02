@@ -15,6 +15,7 @@ import { TofinoPortsPage } from './pages/TofinoPortsPage'
 import { TopologyPage } from './pages/TopologyPage'
 import { TestbedLayout } from './pages/TestbedLayout'
 import { CalendarPage } from './pages/CalendarPage'
+import { AccountPage } from './pages/AccountPage'
 import { ManagementLayout } from './pages/ManagementLayout'
 import { ManagementPage } from './pages/ManagementPage'
 import { ManagementSwitchPortsPage } from './pages/ManagementSwitchPortsPage'
@@ -63,6 +64,7 @@ const router = createBrowserRouter([
             ],
           },
           { path: '/calendar', element: <CalendarPage /> },
+          { path: '/account', element: <AccountPage /> },
           {
             path: '/management',
             element: <AdminRoute />,

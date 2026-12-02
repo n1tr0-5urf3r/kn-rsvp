@@ -9,6 +9,7 @@ pub mod management;
 pub mod openapi;
 pub mod ports;
 pub mod settings;
+pub mod tokens;
 
 use std::{
     path::PathBuf,
@@ -129,6 +130,7 @@ pub async fn build_app(state: AppState) -> anyhow::Result<Router> {
         .merge(bookings::router())
         .merge(settings::router())
         .merge(caldav::router())
+        .merge(tokens::router())
         // Unknown API paths must stay JSON 404s instead of inheriting the SPA fallback below.
         .fallback(|| async { error::ApiError::NotFound });
 

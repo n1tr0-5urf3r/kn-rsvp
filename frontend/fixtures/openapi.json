@@ -7,7 +7,7 @@
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
     },
-    "version": "1.6.0"
+    "version": "1.7.0"
   },
   "paths": {
     "/api/v1/admin/caldav/calendars": {
@@ -1287,6 +1287,7 @@
         "operationId": "me",
         "responses": {
           "200": {
+            "description": "The signed-in user, or `null` when unauthenticated",
             "content": {
               "application/json": {
                 "schema": {
@@ -1295,7 +1296,97 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "api_token": []
+          },
+          {
+            "session_cookie": []
+          },
+          {}
+        ]
+      }
+    },
+    "/api/v1/availability": {
+      "get": {
+        "tags": [
+          "bookings"
+        ],
+        "operationId": "availability",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Window start (unix seconds).",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Window end (unix seconds), after `from`.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "description": "Only the Tofino or server with this name.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailabilityResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid window",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No bookable resource with that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_token": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
       }
     },
     "/api/v1/bookings": {
@@ -1352,6 +1443,30 @@
                 "null"
               ]
             }
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "description": "Only bookings of the Tofino or server with this name.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "description": "Only the caller's own bookings.",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -1364,7 +1479,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "api_token": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
       },
       "post": {
         "tags": [
@@ -1392,7 +1515,17 @@
             }
           },
           "400": {
-            "description": "Invalid alignment, range, or duration",
+            "description": "Invalid alignment, range, duration, or resource selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found or not bookable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1411,10 +1544,63 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "api_token": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
       }
     },
     "/api/v1/bookings/{id}": {
+      "get": {
+        "tags": [
+          "bookings"
+        ],
+        "operationId": "get_booking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such booking",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_token": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      },
       "delete": {
         "tags": [
           "bookings"
@@ -1433,8 +1619,36 @@
         "responses": {
           "204": {
             "description": "Booking deleted"
+          },
+          "403": {
+            "description": "Not the booking owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such booking",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "security": [
+          {
+            "api_token": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
       },
       "patch": {
         "tags": [
@@ -1481,7 +1695,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "api_token": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
       }
     },
     "/api/v1/config": {
@@ -1590,7 +1812,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "api_token": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
       }
     },
     "/api/v1/tofino-ports": {
@@ -1642,6 +1872,134 @@
               }
             }
           }
+        },
+        "security": [
+          {
+            "api_token": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/tokens": {
+      "get": {
+        "tags": [
+          "tokens"
+        ],
+        "operationId": "list_tokens",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiTokensResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API tokens cannot manage tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "tokens"
+        ],
+        "operationId": "create_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateApiTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedApiTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name or lifetime",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API tokens cannot manage tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tokens/{id}": {
+      "delete": {
+        "tags": [
+          "tokens"
+        ],
+        "operationId": "delete_token",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Token id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Token revoked"
+          },
+          "403": {
+            "description": "API tokens cannot manage tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such token for this user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1667,6 +2025,85 @@
   },
   "components": {
     "schemas": {
+      "ApiTokenView": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` = never expires."
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string",
+            "description": "Leading characters of the secret, to recognise the token."
+          }
+        }
+      },
+      "ApiTokensResponse": {
+        "type": "object",
+        "required": [
+          "tokens"
+        ],
+        "properties": {
+          "tokens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiTokenView"
+            }
+          }
+        }
+      },
+      "AvailabilityResponse": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "resources"
+        ],
+        "properties": {
+          "from": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceAvailability"
+            },
+            "description": "Every active Tofino and reservable server (or just the requested one)."
+          },
+          "to": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "BookingView": {
         "type": "object",
         "required": [
@@ -1869,6 +2306,26 @@
           }
         }
       },
+      "CreateApiTokenRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "expires_in_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Lifetime in days (1–3650); omit or `null` for a token that never expires.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "CreateBookingRequest": {
         "type": "object",
         "required": [
@@ -1886,6 +2343,13 @@
             "type": "integer",
             "format": "int64"
           },
+          "resource": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of an active Tofino or reservable server, as an alternative to the ids."
+          },
           "server_id": {
             "type": [
               "string",
@@ -1901,7 +2365,7 @@
               "string",
               "null"
             ],
-            "description": "Set exactly one of `tofino_id` and `server_id`."
+            "description": "Set exactly one of `tofino_id`, `server_id`, and `resource`."
           }
         }
       },
@@ -2222,6 +2686,22 @@
           }
         }
       },
+      "CreatedApiTokenResponse": {
+        "type": "object",
+        "required": [
+          "token",
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "The plaintext token. Returned exactly once; only a digest is stored."
+          },
+          "token": {
+            "$ref": "#/components/schemas/ApiTokenView"
+          }
+        }
+      },
       "CurrentUser": {
         "type": "object",
         "required": [
@@ -2244,7 +2724,8 @@
             "type": "string"
           },
           "is_admin": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Always `false` for requests authenticated with an API token."
           },
           "username": {
             "type": "string"
@@ -3219,6 +3700,39 @@
           }
         }
       },
+      "ResourceAvailability": {
+        "type": "object",
+        "required": [
+          "resource_type",
+          "resource_id",
+          "name",
+          "free",
+          "conflicts"
+        ],
+        "properties": {
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookingView"
+            },
+            "description": "Bookings overlapping the window, ordered by start."
+          },
+          "free": {
+            "type": "boolean",
+            "description": "`true` when no booking overlaps the requested window."
+          },
+          "name": {
+            "type": "string"
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "resource_type": {
+            "type": "string",
+            "description": "`tofino` or `server`."
+          }
+        }
+      },
       "ResyncResponse": {
         "type": "object",
         "required": [
@@ -4004,6 +4518,18 @@
           }
         }
       }
+    },
+    "securitySchemes": {
+      "api_token": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Personal API token created on the Account page. Acts as its owner without admin rights."
+      },
+      "session_cookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "rsvp_session"
+      }
     }
   },
   "tags": [
@@ -4017,7 +4543,11 @@
     },
     {
       "name": "bookings",
-      "description": "Tofino and reservable-server bookings"
+      "description": "Tofino and reservable-server bookings and availability"
+    },
+    {
+      "name": "tokens",
+      "description": "Personal API tokens (browser session only)"
     },
     {
       "name": "admin",

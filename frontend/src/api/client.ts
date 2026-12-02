@@ -1,5 +1,8 @@
 import type {
   AdminUsersResponse,
+  ApiTokensResponse,
+  CreateApiTokenRequest,
+  CreatedApiTokenResponse,
   BookingView,
   BookingsResponse,
   CalDavCalendarView,
@@ -347,4 +350,15 @@ export const api = {
     request<void>('/api/v1/admin/caldav/resync', { method: 'POST' }),
   caldavStatus: () =>
     request<CalDavStatusResponse>('/api/v1/admin/caldav/status'),
+
+  apiTokens: () => request<ApiTokensResponse>('/api/v1/tokens'),
+  createApiToken: (body: CreateApiTokenRequest) =>
+    request<CreatedApiTokenResponse>('/api/v1/tokens', {
+      method: 'POST',
+      json: body,
+    }),
+  deleteApiToken: (id: string) =>
+    request<void>(`/api/v1/tokens/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 }

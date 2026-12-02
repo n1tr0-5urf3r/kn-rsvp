@@ -100,9 +100,36 @@ pub async fn request(
     cookie: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    let headers: Vec<(header::HeaderName, String)> = cookie
+        .map(|cookie| vec![(header::COOKIE, cookie.to_string())])
+        .unwrap_or_default();
+    let (status, value, _) = request_with_headers(app, method, uri, &headers, body).await;
+    (status, value)
+}
+
+/// Like `request`, authenticating with `Authorization: Bearer <token>`.
+pub async fn bearer_request(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    token: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let headers = [(header::AUTHORIZATION, format!("Bearer {token}"))];
+    let (status, value, _) = request_with_headers(app, method, uri, &headers, body).await;
+    (status, value)
+}
+
+pub async fn request_with_headers(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    headers: &[(header::HeaderName, String)],
+    body: Option<Value>,
+) -> (StatusCode, Value, header::HeaderMap) {
     let mut builder = Request::builder().method(method).uri(uri);
-    if let Some(cookie) = cookie {
-        builder = builder.header(header::COOKIE, cookie);
+    for (name, value) in headers {
+        builder = builder.header(name, value);
     }
     let request = match body {
         Some(body) => builder
@@ -113,11 +140,12 @@ pub async fn request(
     };
     let response = app.clone().oneshot(request).await.unwrap();
     let status = response.status();
+    let response_headers = response.headers().clone();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     let value = if bytes.is_empty() {
         Value::Null
     } else {
         serde_json::from_slice(&bytes).unwrap_or(Value::Null)
     };
-    (status, value)
+    (status, value, response_headers)
 }

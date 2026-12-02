@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
+  type CreateApiTokenRequest,
   type CreateBookingRequest,
   type CreateCalDavCalendarRequest,
   type CreateNicRequest,
@@ -47,6 +48,7 @@ export const queryKeys = {
   settings: ['admin', 'settings'] as const,
   caldavCalendars: ['admin', 'caldav', 'calendars'] as const,
   caldavStatus: ['admin', 'caldav', 'status'] as const,
+  apiTokens: ['api-tokens'] as const,
 }
 
 export function useMe() {
@@ -100,6 +102,28 @@ function useInvalidate() {
     Promise.all(
       keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     )
+}
+
+/* ------------------------------ API tokens ------------------------------ */
+
+export function useApiTokens() {
+  return useQuery({ queryKey: queryKeys.apiTokens, queryFn: api.apiTokens })
+}
+
+export function useCreateApiTokenMutation() {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: (body: CreateApiTokenRequest) => api.createApiToken(body),
+    onSuccess: () => invalidate(queryKeys.apiTokens),
+  })
+}
+
+export function useDeleteApiTokenMutation() {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: (id: string) => api.deleteApiToken(id),
+    onSuccess: () => invalidate(queryKeys.apiTokens),
+  })
 }
 
 /* ------------------------------- Bookings ------------------------------- */

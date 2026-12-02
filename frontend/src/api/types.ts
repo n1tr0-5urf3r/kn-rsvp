@@ -275,15 +275,42 @@ export type HealthResponse = { status: string; version: string }
 
 export type ApiErrorBody = { error: string }
 
+/** Personal API token (GET /tokens). The secret itself is never listed. */
+export type ApiToken = {
+  id: string
+  name: string
+  /** Leading characters of the secret, e.g. `rsvp_AbCd12`. */
+  prefix: string
+  created_at: number
+  /** Null = never expires. */
+  expires_at: number | null
+  last_used_at: number | null
+}
+
+export type ApiTokensResponse = { tokens: ApiToken[] }
+
+/** POST /tokens — the only response that carries the plaintext secret. */
+export type CreatedApiTokenResponse = {
+  token: ApiToken
+  secret: string
+}
+
 /* ------------------------------- Requests ------------------------------- */
 
 export type CreateBookingRequest = {
-  /** Exactly one resource id is required. */
+  /** Exactly one of `tofino_id`, `server_id`, or `resource` (a name). */
   tofino_id?: string
   server_id?: string
+  resource?: string
   start_ts: number
   end_ts: number
   comment?: string
+}
+
+export type CreateApiTokenRequest = {
+  name: string
+  /** Omit or null for a token that never expires. */
+  expires_in_days?: number | null
 }
 
 export type UpdateBookingRequest = {

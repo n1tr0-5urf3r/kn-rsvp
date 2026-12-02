@@ -9,6 +9,7 @@ import {
   Router,
   Shield,
   Sun,
+  UserRound,
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect } from 'react'
@@ -145,9 +146,21 @@ export function AppShell() {
             })}
           </nav>
           <div className="flex shrink-0 items-center gap-2">
-            <span className="hidden rounded-full bg-white px-4 py-2 text-sm font-bold text-berry-700 shadow-soft sm:inline dark:bg-berry-900 dark:text-rose-100">
+            <Link
+              to="/account"
+              title="Account and API tokens"
+              aria-current={location.pathname === '/account' ? 'page' : undefined}
+              className="hidden rounded-full bg-white px-4 py-2 text-sm font-bold text-berry-700 shadow-soft transition hover:ring-2 hover:ring-primary/25 sm:inline dark:bg-berry-900 dark:text-rose-100"
+            >
               {data?.user?.display_name ?? '...'}
-            </span>
+            </Link>
+            <Link
+              to="/account"
+              aria-label="Account and API tokens"
+              className="grid size-11 place-items-center rounded-3xl text-berry-700 transition hover:bg-primary/10 sm:hidden dark:text-rose-100 dark:hover:bg-white/10"
+            >
+              <UserRound className="size-5" aria-hidden="true" />
+            </Link>
             <ThemeToggle />
             <Button
               variant="ghost"

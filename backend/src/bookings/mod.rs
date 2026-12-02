@@ -1,8 +1,10 @@
+use std::collections::HashMap;
+
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
-    routing::{get, patch},
+    routing::get,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -20,14 +22,34 @@ use crate::{
 const HOUR_SECONDS: i64 = 3600;
 const MINUTE_SECONDS: i64 = 60;
 const DEFAULT_MAX_DURATION_HOURS: i64 = 14 * 24;
+/// Longest window a single availability query may cover.
+const MAX_AVAILABILITY_WINDOW_SECONDS: i64 = 366 * 24 * HOUR_SECONDS;
+
+/// Shared `SELECT … FROM bookings` prefix producing `BookingRow`s; a macro so
+/// queries can `concat!` it into a `&'static str`.
+macro_rules! booking_select {
+    () => {
+        "SELECT b.id, b.tofino_id, t.name AS tofino_name,
+                t.version AS tofino_version, b.server_id, s.name AS server_name, b.user_id,
+                u.display_name AS user_display_name, b.start_ts, b.end_ts, b.comment,
+                b.created_at
+         FROM bookings b
+         LEFT JOIN tofinos t ON t.id = b.tofino_id
+         LEFT JOIN servers s ON s.id = b.server_id
+         JOIN users u ON u.id = b.user_id"
+    };
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/bookings", get(list_bookings).post(create_booking))
         .route(
             "/bookings/{id}",
-            patch(update_booking).delete(delete_booking),
+            get(get_booking)
+                .patch(update_booking)
+                .delete(delete_booking),
         )
+        .route("/availability", get(availability))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -56,9 +78,11 @@ pub struct BookingsResponse {
 
 #[derive(Deserialize, ToSchema)]
 pub struct CreateBookingRequest {
-    /// Set exactly one of `tofino_id` and `server_id`.
+    /// Set exactly one of `tofino_id`, `server_id`, and `resource`.
     pub tofino_id: Option<String>,
     pub server_id: Option<String>,
+    /// Name of an active Tofino or reservable server, as an alternative to the ids.
+    pub resource: Option<String>,
     pub start_ts: i64,
     pub end_ts: i64,
     pub comment: Option<String>,
@@ -79,6 +103,48 @@ pub(crate) struct ListBookingsQuery {
     pub to: Option<i64>,
     pub tofino_id: Option<String>,
     pub server_id: Option<String>,
+    /// Only bookings of the Tofino or server with this name.
+    pub resource: Option<String>,
+    /// Only the caller's own bookings.
+    pub mine: Option<bool>,
+}
+
+#[derive(Deserialize, IntoParams)]
+pub(crate) struct AvailabilityQuery {
+    /// Window start (unix seconds).
+    pub from: i64,
+    /// Window end (unix seconds), after `from`.
+    pub to: i64,
+    /// Only the Tofino or server with this name.
+    pub resource: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ResourceAvailability {
+    /// `tofino` or `server`.
+    pub resource_type: String,
+    pub resource_id: String,
+    pub name: String,
+    /// `true` when no booking overlaps the requested window.
+    pub free: bool,
+    /// Bookings overlapping the window, ordered by start.
+    pub conflicts: Vec<BookingView>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct AvailabilityResponse {
+    pub from: i64,
+    pub to: i64,
+    /// Every active Tofino and reservable server (or just the requested one).
+    pub resources: Vec<ResourceAvailability>,
+}
+
+/// How a create request names its target resource.
+#[derive(Debug, PartialEq, Eq)]
+enum ResourceRef {
+    Tofino(String),
+    Server(String),
+    Name(String),
 }
 
 #[derive(sqlx::FromRow)]
@@ -130,20 +196,10 @@ fn booking_view(row: BookingRow) -> BookingView {
 }
 
 async fn load_booking_view(state: &AppState, id: &str) -> ApiResult<BookingView> {
-    let row: Option<BookingRow> = sqlx::query_as(
-        "SELECT b.id, b.tofino_id, t.name AS tofino_name, t.version AS tofino_version,
-                b.server_id, s.name AS server_name, b.user_id,
-                u.display_name AS user_display_name, b.start_ts, b.end_ts, b.comment,
-                b.created_at
-         FROM bookings b
-         LEFT JOIN tofinos t ON t.id = b.tofino_id
-         LEFT JOIN servers s ON s.id = b.server_id
-         JOIN users u ON u.id = b.user_id
-         WHERE b.id = ?",
-    )
-    .bind(id)
-    .fetch_optional(&state.db)
-    .await?;
+    let row: Option<BookingRow> = sqlx::query_as(concat!(booking_select!(), " WHERE b.id = ?"))
+        .bind(id)
+        .fetch_optional(&state.db)
+        .await?;
     row.map(booking_view).ok_or(ApiError::NotFound)
 }
 
@@ -152,32 +208,35 @@ async fn load_booking_view(state: &AppState, id: &str) -> ApiResult<BookingView>
     path = "/api/v1/bookings",
     tag = "bookings",
     params(ListBookingsQuery),
+    security(("api_token" = []), ("session_cookie" = [])),
     responses((status = 200, body = BookingsResponse))
 )]
 pub(crate) async fn list_bookings(
     State(state): State<AppState>,
-    _user: CurrentUser,
+    user: CurrentUser,
     Query(query): Query<ListBookingsQuery>,
 ) -> ApiResult<Json<BookingsResponse>> {
-    let rows: Vec<BookingRow> = sqlx::query_as(
-        "SELECT b.id, b.tofino_id, t.name AS tofino_name, t.version AS tofino_version,
-                b.server_id, s.name AS server_name, b.user_id,
-                u.display_name AS user_display_name, b.start_ts, b.end_ts, b.comment,
-                b.created_at
-         FROM bookings b
-         LEFT JOIN tofinos t ON t.id = b.tofino_id
-         LEFT JOIN servers s ON s.id = b.server_id
-         JOIN users u ON u.id = b.user_id
+    let mine = query.mine.unwrap_or(false).then_some(user.id.as_str());
+    let rows: Vec<BookingRow> = sqlx::query_as(concat!(
+        booking_select!(),
+        "
          WHERE (? IS NULL OR b.tofino_id = ?)
            AND (? IS NULL OR b.server_id = ?)
+           AND (? IS NULL OR t.name = ? OR s.name = ?)
+           AND (? IS NULL OR b.user_id = ?)
            AND (? IS NULL OR b.end_ts > ?)
            AND (? IS NULL OR b.start_ts < ?)
-         ORDER BY b.start_ts",
-    )
+         ORDER BY b.start_ts"
+    ))
     .bind(&query.tofino_id)
     .bind(&query.tofino_id)
     .bind(&query.server_id)
     .bind(&query.server_id)
+    .bind(&query.resource)
+    .bind(&query.resource)
+    .bind(&query.resource)
+    .bind(mine)
+    .bind(mine)
     .bind(query.from)
     .bind(query.from)
     .bind(query.to)
@@ -190,13 +249,121 @@ pub(crate) async fn list_bookings(
 }
 
 #[utoipa::path(
+    get,
+    path = "/api/v1/bookings/{id}",
+    tag = "bookings",
+    params(("id" = String, Path)),
+    security(("api_token" = []), ("session_cookie" = [])),
+    responses(
+        (status = 200, body = BookingView),
+        (status = 404, description = "No such booking", body = crate::error::ErrorResponse)
+    )
+)]
+pub(crate) async fn get_booking(
+    State(state): State<AppState>,
+    _user: CurrentUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<BookingView>> {
+    Ok(Json(load_booking_view(&state, &id).await?))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/availability",
+    tag = "bookings",
+    params(AvailabilityQuery),
+    security(("api_token" = []), ("session_cookie" = [])),
+    responses(
+        (status = 200, body = AvailabilityResponse),
+        (status = 400, description = "Invalid window", body = crate::error::ErrorResponse),
+        (status = 404, description = "No bookable resource with that name", body = crate::error::ErrorResponse)
+    )
+)]
+pub(crate) async fn availability(
+    State(state): State<AppState>,
+    _user: CurrentUser,
+    Query(query): Query<AvailabilityQuery>,
+) -> ApiResult<Json<AvailabilityResponse>> {
+    if query.to <= query.from {
+        return Err(ApiError::BadRequest("to must be after from".into()));
+    }
+    if query.to - query.from > MAX_AVAILABILITY_WINDOW_SECONDS {
+        return Err(ApiError::BadRequest(
+            "the availability window may span at most 366 days".into(),
+        ));
+    }
+    let resource = query
+        .resource
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty());
+
+    let resources: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT resource_type, id, name FROM (
+             SELECT 'tofino' AS resource_type, id, name FROM tofinos WHERE active = 1
+             UNION ALL
+             SELECT 'server' AS resource_type, id, name FROM servers WHERE reservable = 1
+         )
+         WHERE (? IS NULL OR name = ?)
+         ORDER BY resource_type DESC, name",
+    )
+    .bind(resource)
+    .bind(resource)
+    .fetch_all(&state.db)
+    .await?;
+    if let Some(name) = resource
+        && resources.is_empty()
+    {
+        return Err(no_bookable_resource(name));
+    }
+
+    // Same overlap rule as `ensure_no_overlap`: back-to-back bookings are free.
+    let rows: Vec<BookingRow> = sqlx::query_as(concat!(
+        booking_select!(),
+        " WHERE b.start_ts < ? AND b.end_ts > ? ORDER BY b.start_ts"
+    ))
+    .bind(query.to)
+    .bind(query.from)
+    .fetch_all(&state.db)
+    .await?;
+    let mut by_resource: HashMap<String, Vec<BookingView>> = HashMap::new();
+    for view in rows.into_iter().map(booking_view) {
+        by_resource
+            .entry(view.resource_id.clone())
+            .or_default()
+            .push(view);
+    }
+
+    let resources = resources
+        .into_iter()
+        .map(|(resource_type, resource_id, name)| {
+            let conflicts = by_resource.remove(&resource_id).unwrap_or_default();
+            ResourceAvailability {
+                resource_type,
+                resource_id,
+                name,
+                free: conflicts.is_empty(),
+                conflicts,
+            }
+        })
+        .collect();
+    Ok(Json(AvailabilityResponse {
+        from: query.from,
+        to: query.to,
+        resources,
+    }))
+}
+
+#[utoipa::path(
     post,
     path = "/api/v1/bookings",
     tag = "bookings",
     request_body = CreateBookingRequest,
+    security(("api_token" = []), ("session_cookie" = [])),
     responses(
         (status = 201, body = BookingView),
-        (status = 400, description = "Invalid alignment, range, or duration", body = crate::error::ErrorResponse),
+        (status = 400, description = "Invalid alignment, range, duration, or resource selection", body = crate::error::ErrorResponse),
+        (status = 404, description = "Resource not found or not bookable", body = crate::error::ErrorResponse),
         (status = 409, description = "Overlaps existing booking", body = crate::error::ErrorResponse)
     )
 )]
@@ -208,23 +375,31 @@ pub(crate) async fn create_booking(
     let max_duration = max_booking_duration_seconds(&state).await?;
     validate_slot(input.start_ts, input.end_ts, max_duration)?;
     validate_start_not_in_past(input.start_ts, now_ts())?;
-    let (tofino_id, server_id) = validate_resource_ids(input.tofino_id, input.server_id)?;
-    if let Some(tofino_id) = &tofino_id {
-        let tofino: Option<(String,)> =
-            sqlx::query_as("SELECT id FROM tofinos WHERE id = ? AND active = 1")
-                .bind(tofino_id)
-                .fetch_optional(&state.db)
-                .await?;
-        tofino.ok_or(ApiError::NotFound)?;
-    }
-    if let Some(server_id) = &server_id {
-        let server: Option<(String,)> =
-            sqlx::query_as("SELECT id FROM servers WHERE id = ? AND reservable = 1")
-                .bind(server_id)
-                .fetch_optional(&state.db)
-                .await?;
-        server.ok_or(ApiError::NotFound)?;
-    }
+    let resource = match validate_resource_ids(input.tofino_id, input.server_id, input.resource)? {
+        ResourceRef::Name(name) => resolve_resource_name(&state, &name).await?,
+        other => other,
+    };
+    let (tofino_id, server_id) = match resource {
+        ResourceRef::Tofino(tofino_id) => {
+            let tofino: Option<(String,)> =
+                sqlx::query_as("SELECT id FROM tofinos WHERE id = ? AND active = 1")
+                    .bind(&tofino_id)
+                    .fetch_optional(&state.db)
+                    .await?;
+            tofino.ok_or(ApiError::NotFound)?;
+            (Some(tofino_id), None)
+        }
+        ResourceRef::Server(server_id) => {
+            let server: Option<(String,)> =
+                sqlx::query_as("SELECT id FROM servers WHERE id = ? AND reservable = 1")
+                    .bind(&server_id)
+                    .fetch_optional(&state.db)
+                    .await?;
+            server.ok_or(ApiError::NotFound)?;
+            (None, Some(server_id))
+        }
+        ResourceRef::Name(_) => unreachable!("names are resolved above"),
+    };
 
     let id = Uuid::new_v4().to_string();
     let ics_uid = format!("rsvp-{id}@{}", state.config.caldav_uid_domain);
@@ -272,6 +447,7 @@ pub(crate) async fn create_booking(
     tag = "bookings",
     params(("id" = String, Path)),
     request_body = UpdateBookingRequest,
+    security(("api_token" = []), ("session_cookie" = [])),
     responses(
         (status = 200, body = BookingView),
         (status = 409, description = "Overlaps existing booking", body = crate::error::ErrorResponse)
@@ -337,7 +513,12 @@ pub(crate) async fn update_booking(
     path = "/api/v1/bookings/{id}",
     tag = "bookings",
     params(("id" = String, Path)),
-    responses((status = 204, description = "Booking deleted"))
+    security(("api_token" = []), ("session_cookie" = [])),
+    responses(
+        (status = 204, description = "Booking deleted"),
+        (status = 403, description = "Not the booking owner", body = crate::error::ErrorResponse),
+        (status = 404, description = "No such booking", body = crate::error::ErrorResponse)
+    )
 )]
 pub(crate) async fn delete_booking(
     State(state): State<AppState>,
@@ -395,15 +576,49 @@ async fn ensure_no_overlap(
 fn validate_resource_ids(
     tofino_id: Option<String>,
     server_id: Option<String>,
-) -> ApiResult<(Option<String>, Option<String>)> {
-    let tofino_id = tofino_id.filter(|id| !id.trim().is_empty());
-    let server_id = server_id.filter(|id| !id.trim().is_empty());
-    if tofino_id.is_some() == server_id.is_some() {
-        return Err(ApiError::BadRequest(
-            "provide exactly one of tofino_id or server_id".into(),
-        ));
+    resource: Option<String>,
+) -> ApiResult<ResourceRef> {
+    let non_empty = |value: Option<String>| value.filter(|value| !value.trim().is_empty());
+    match (
+        non_empty(tofino_id),
+        non_empty(server_id),
+        non_empty(resource),
+    ) {
+        (Some(id), None, None) => Ok(ResourceRef::Tofino(id)),
+        (None, Some(id), None) => Ok(ResourceRef::Server(id)),
+        (None, None, Some(name)) => Ok(ResourceRef::Name(name.trim().to_string())),
+        _ => Err(ApiError::BadRequest(
+            "provide exactly one of tofino_id, server_id, or resource".into(),
+        )),
     }
-    Ok((tofino_id, server_id))
+}
+
+fn no_bookable_resource(name: &str) -> ApiError {
+    ApiError::NotFoundMessage(format!(
+        "no active Tofino or reservable server named '{name}'"
+    ))
+}
+
+/// Maps a resource name to an active Tofino or reservable server. Names are
+/// unique per table, but a Tofino and a server may share one.
+async fn resolve_resource_name(state: &AppState, name: &str) -> ApiResult<ResourceRef> {
+    let matches: Vec<(String, String)> = sqlx::query_as(
+        "SELECT 'tofino', id FROM tofinos WHERE name = ? AND active = 1
+         UNION ALL
+         SELECT 'server', id FROM servers WHERE name = ? AND reservable = 1",
+    )
+    .bind(name)
+    .bind(name)
+    .fetch_all(&state.db)
+    .await?;
+    match matches.as_slice() {
+        [] => Err(no_bookable_resource(name)),
+        [(kind, id)] if kind == "tofino" => Ok(ResourceRef::Tofino(id.clone())),
+        [(_, id)] => Ok(ResourceRef::Server(id.clone())),
+        _ => Err(ApiError::BadRequest(format!(
+            "'{name}' names both a Tofino and a server; use tofino_id or server_id"
+        ))),
+    }
 }
 
 async fn max_booking_duration_seconds(state: &AppState) -> ApiResult<i64> {
@@ -475,6 +690,26 @@ mod tests {
     fn slots_longer_than_the_maximum_are_rejected() {
         assert!(validate_slot(0, MAX, MAX).is_ok());
         assert!(validate_slot(0, MAX + HOUR_SECONDS, MAX).is_err());
+    }
+
+    #[test]
+    fn exactly_one_resource_selector_is_required() {
+        let s = |v: &str| Some(v.to_string());
+        assert_eq!(
+            validate_resource_ids(s("t"), None, None).unwrap(),
+            ResourceRef::Tofino("t".into())
+        );
+        assert_eq!(
+            validate_resource_ids(None, s("s"), s("  ")).unwrap(),
+            ResourceRef::Server("s".into())
+        );
+        assert_eq!(
+            validate_resource_ids(None, None, s(" tofino-1 ")).unwrap(),
+            ResourceRef::Name("tofino-1".into())
+        );
+        assert!(validate_resource_ids(None, None, None).is_err());
+        assert!(validate_resource_ids(s("t"), None, s("n")).is_err());
+        assert!(validate_resource_ids(s("t"), s("s"), None).is_err());
     }
 
     #[test]

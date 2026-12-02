@@ -102,6 +102,27 @@ ${PUBLIC_BASE_URL}/api/v1/auth/callback
 
 Calendar sync is configured under **Admin → CalDAV**. Use a calendar's internal CalDAV URL, its owner's username, and a Nextcloud app password. Sync is one-way, queued, and retried with visible status; app passwords are stored in SQLite, so protect backups accordingly.
 
+## API tokens for scripts and evals
+
+Every user can create personal API tokens on the **Account** page (click your name in the header). A token acts as its owner on the regular API — checking availability, reading the inventory, and creating, editing, or deleting their own bookings — but never with admin rights, and it cannot create or revoke tokens. Tokens expire after 30 days, 90 days, 1 year, or never, show when they were last used, and can be revoked at any time. Only a salted digest is stored; rotating `SESSION_SECRET` invalidates every token (and session).
+
+A typical eval run reserves a free resource, runs, and releases it:
+
+```sh
+RSVP=https://rsvp.example.org/api/v1
+H="Authorization: Bearer $RSVP_TOKEN"
+start=$(( $(date +%s) / 3600 * 3600 ))   # bookings start on a full hour (the current hour is fine)
+end=$(( start + 2 * 3600 ))
+
+curl -sH "$H" "$RSVP/availability?from=$start&to=$end"          # every bookable resource with free: true/false
+curl -sH "$H" -H 'Content-Type: application/json' -X POST "$RSVP/bookings" \
+  -d "{\"resource\":\"tofino-1\",\"start_ts\":$start,\"end_ts\":$end,\"comment\":\"eval\"}"
+curl -sH "$H" "$RSVP/bookings?mine=true&from=$start"              # my bookings
+curl -sH "$H" -X DELETE "$RSVP/bookings/<booking-id>"             # release early
+```
+
+Resources can be addressed by name (`resource`) or id (`tofino_id`/`server_id`). Timestamps are unix seconds; a booking that overlaps another one returns `409`, so a script that loses a race can simply try the next free resource. `GET /auth/me` doubles as a token check, and `/swagger-ui` documents every endpoint (use **Authorize** with a token).
+
 ## Local development
 
 ```sh
@@ -172,4 +193,4 @@ If this project saves you time, you can help keep it maintained and improving.
 
 </div>
 
-Version: **1.6.0**
+Version: **1.7.0**

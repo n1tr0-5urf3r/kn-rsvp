@@ -366,6 +366,7 @@ pub struct UpdateTofinoRequest {
     get,
     path = "/api/v1/servers",
     tag = "devices",
+    security(("api_token" = []), ("session_cookie" = [])),
     responses((status = 200, body = ServersResponse))
 )]
 pub(crate) async fn list_servers(
@@ -490,6 +491,7 @@ pub(crate) async fn list_servers(
     get,
     path = "/api/v1/tofinos",
     tag = "devices",
+    security(("api_token" = []), ("session_cookie" = [])),
     responses((status = 200, body = TofinosResponse))
 )]
 pub(crate) async fn list_tofinos(
