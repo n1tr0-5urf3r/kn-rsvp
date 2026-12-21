@@ -8,6 +8,7 @@ import { EditTofinoPortModal } from '../components/EditTofinoPortModal'
 import { TofinoFaceplate } from '../components/TofinoFaceplate'
 import { cn } from '../lib/cn'
 import { orderTofinos } from '../lib/tofinoOrder'
+import { switchHardwareLabel, switchModelLabel } from '../lib/switchModel'
 import {
   createUsageColorMap,
   FACEPLATE_COMMENT_COLORS,
@@ -32,9 +33,9 @@ export function TofinosPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="font-display text-xl font-black">Tofinos</h2>
+        <h2 className="font-display text-xl font-black">Switches</h2>
         <p className="mt-1 text-sm font-bold text-berry-700/70 dark:text-rose-100/70">
-          Front-panel overview of every switch.
+          Front-panel overview of every programmable switch.
         </p>
       </div>
       {tofinosLoading || portsLoading ? (
@@ -42,7 +43,7 @@ export function TofinosPage() {
       ) : tofinos.length === 0 ? (
         <Card>
           <p className="font-bold text-berry-700/70 dark:text-rose-100/70">
-            No Tofinos configured yet.
+            No switches configured yet.
           </p>
         </Card>
       ) : (
@@ -52,6 +53,7 @@ export function TofinosPage() {
               (port) => port.tofino_id === tofino.id,
             )
             const connected = tofinoPorts.filter((port) => port.peer_label)
+            const hardware = switchHardwareLabel(tofino)
             return (
               <section
                 key={tofino.id}
@@ -70,10 +72,11 @@ export function TofinosPage() {
                       />
                       {tofino.name}
                       <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-black text-primary dark:bg-blush/15 dark:text-blush">
-                        Tofino {tofino.version}
+                        {switchModelLabel(tofino)}
                       </span>
                     </h2>
                     <p className="mt-1 text-sm font-bold text-berry-700/70 dark:text-rose-100/70">
+                      {hardware ? `${hardware} — ` : ''}
                       {connected.length}/{tofinoPorts.length} ports connected
                       {tofino.notes ? ` — ${tofino.notes}` : ''}
                       {!tofino.active ? ' — Inactive' : ''}
@@ -89,6 +92,7 @@ export function TofinosPage() {
                 </div>
                 <TofinoFaceplate
                   tofinoName={tofino.name}
+                  chip={tofino.chip}
                   ports={tofinoPorts}
                   commentColors={commentColors}
                   activeCommentKey={hoveredComment ?? selectedComment}

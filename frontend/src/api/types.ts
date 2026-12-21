@@ -132,10 +132,15 @@ export type ServersResponse = { servers: ServerWithNics[] }
 
 export type TofinoVersion = 1 | 2
 
+/** Switch ASIC family of a programmable switch ("tofino" row in the API). */
+export type SwitchChip = 'tofino' | 'x2'
+
 export type Tofino = {
   id: string
   name: string
-  version: TofinoVersion
+  chip: SwitchChip
+  /** Tofino generation; null for non-Tofino chips such as the X2. */
+  version: TofinoVersion | null
   notes: string | null
   active: boolean
   /** Management-switch port this Tofino's management port is cabled to;
@@ -156,6 +161,7 @@ export type TofinoPort = {
   tofino_name: string
   /** Front-panel port, e.g. "1/0". */
   fp_port: string
+  /** Device port; -1 when not documented yet (seeded X2 cages). */
   dev_port: number
   /** Pipe/lane, e.g. "2/4". */
   pipe: string
@@ -217,6 +223,7 @@ export type BookingView = {
   resource_name: string
   tofino_id: string | null
   tofino_name: string | null
+  tofino_chip: SwitchChip | null
   tofino_version: TofinoVersion | null
   server_id: string | null
   server_name: string | null
@@ -375,7 +382,10 @@ export type PutNicClaimRequest = {
 
 export type CreateTofinoRequest = {
   name: string
-  version: TofinoVersion
+  /** Defaults to "tofino". Creating an "x2" also documents its 16 OSFP ports. */
+  chip?: SwitchChip
+  /** Required for Tofinos, omitted (null) for other chips. */
+  version?: TofinoVersion | null
   notes?: string
   active?: boolean
 }

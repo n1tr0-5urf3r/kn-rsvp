@@ -6,12 +6,22 @@ import {
   useTofinos,
   useUpdateTofinoMutation,
 } from '../../api/queries'
-import { ApiError, type Tofino, type TofinoVersion } from '../../api/client'
+import { ApiError, type Tofino } from '../../api/client'
 import { Button } from '../../components/Button'
 import { Card, Skeleton } from '../../components/Card'
 import { Modal } from '../../components/Modal'
 import { FieldLabel, Select, TextInput } from '../../components/Select'
 import { useToast } from '../../lib/toast'
+import {
+  SWITCH_MODEL_OPTIONS,
+  switchHardwareLabel,
+  switchModelFromKey,
+  switchModelKey,
+  switchModelLabel,
+  X2_PLACEHOLDER_NAME,
+  X2_PORT_COUNT,
+  type SwitchModelKey,
+} from '../../lib/switchModel'
 
 function TofinoModal({
   tofino,
@@ -24,7 +34,11 @@ function TofinoModal({
   const update = useUpdateTofinoMutation()
   const { toast } = useToast()
   const [name, setName] = useState(tofino?.name ?? '')
-  const [version, setVersion] = useState<TofinoVersion>(tofino?.version ?? 1)
+  const [modelKey, setModelKey] = useState<SwitchModelKey>(
+    tofino ? switchModelKey(tofino) : 'tofino1',
+  )
+  const model = switchModelFromKey(modelKey)
+  const seedsPorts = model.chip === 'x2' && tofino?.chip !== 'x2'
   const [notes, setNotes] = useState(tofino?.notes ?? '')
   const [error, setError] = useState<string | null>(null)
 
@@ -35,12 +49,17 @@ function TofinoModal({
       if (tofino) {
         await update.mutateAsync({
           id: tofino.id,
-          body: { name, version, notes },
+          body: { name, ...model, notes },
         })
       } else {
-        await create.mutateAsync({ name, version, notes: notes || undefined })
+        await create.mutateAsync({
+          name,
+          chip: model.chip,
+          version: model.version ?? undefined,
+          notes: notes || undefined,
+        })
       }
-      toast('Tofino saved.', 'success')
+      toast('Switch saved.', 'success')
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Saving failed.')
@@ -48,7 +67,7 @@ function TofinoModal({
   }
 
   return (
-    <Modal title={tofino ? `Edit ${tofino.name}` : 'New Tofino'} onClose={onClose}>
+    <Modal title={tofino ? `Edit ${tofino.name}` : 'New switch'} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         <FieldLabel label="Name">
           <TextInput
@@ -57,15 +76,32 @@ function TofinoModal({
             required
           />
         </FieldLabel>
-        <FieldLabel label="Version">
+        <FieldLabel label="Model">
           <Select
-            value={version}
-            onChange={(e) => setVersion(Number(e.target.value) as TofinoVersion)}
+            value={modelKey}
+            onChange={(e) => {
+              const next = e.target.value as SwitchModelKey
+              setModelKey(next)
+              // A new X2 has no name yet; start from a recognizable placeholder.
+              if (!tofino && next === 'x2' && !name.trim()) {
+                setName(X2_PLACEHOLDER_NAME)
+              }
+            }}
           >
-            <option value="1">Tofino 1</option>
-            <option value="2">Tofino 2</option>
+            {SWITCH_MODEL_OPTIONS.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.label}
+              </option>
+            ))}
           </Select>
         </FieldLabel>
+        {seedsPorts ? (
+          <p className="text-xs font-bold text-berry-700/70 dark:text-rose-100/70">
+            Saving documents the {X2_PORT_COUNT} OSFP front-panel ports (1/0 to{' '}
+            {X2_PORT_COUNT}/0, 800G). Dev ports stay undocumented until a
+            Markdown import fills them in.
+          </p>
+        ) : null}
         <FieldLabel label="Notes">
           <TextInput value={notes} onChange={(e) => setNotes(e.target.value)} />
         </FieldLabel>
@@ -134,10 +170,10 @@ export function AdminTofinosPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="font-display text-lg font-black">Tofinos</h2>
+        <h2 className="font-display text-lg font-black">Switches</h2>
         <Button onClick={() => setModal({ open: true, tofino: null })}>
           <Plus className="size-4" aria-hidden="true" />
-          Add Tofino
+          Add switch
         </Button>
       </div>
       {isLoading ? (
@@ -150,7 +186,10 @@ export function AdminTofinosPage() {
                 <div>
                   <h3 className="font-display font-black">{tofino.name}</h3>
                   <span className="text-xs font-black text-primary dark:text-blush">
-                    Tofino {tofino.version}
+                    {switchModelLabel(tofino)}
+                    {switchHardwareLabel(tofino)
+                      ? ` · ${switchHardwareLabel(tofino)}`
+                      : ''}
                   </span>
                   {tofino.notes ? (
                     <p className="mt-1 text-sm font-bold text-berry-700/70 dark:text-rose-100/70">

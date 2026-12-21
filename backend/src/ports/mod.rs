@@ -25,6 +25,10 @@ use crate::{
     error::{ApiError, ApiResult},
 };
 
+/// `dev_port` value of a port whose device port is not documented yet, such as
+/// the OSFP cages seeded for a new X2 switch. Shown as "—" in the UI.
+pub const UNDOCUMENTED_DEV_PORT: i64 = -1;
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/tofino-ports", get(list_ports))
@@ -43,6 +47,7 @@ pub struct TofinoPortView {
     pub tofino_name: String,
     /// Front-panel port, e.g. "1/0".
     pub fp_port: String,
+    /// Device port; -1 when not documented yet.
     pub dev_port: i64,
     /// Pipe/lane, e.g. "2/4".
     pub pipe: String,

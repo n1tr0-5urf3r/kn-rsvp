@@ -9,6 +9,7 @@ import { TofinoPortsPage } from './TofinoPortsPage'
 const tofino = {
   id: 't-carrie',
   name: 'Carrie',
+  chip: 'tofino',
   version: 1,
   notes: '',
   active: true,

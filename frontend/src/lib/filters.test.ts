@@ -14,6 +14,7 @@ const bookings: BookingView[] = [
     resource_name: 'tofino-1',
     tofino_id: 't1',
     tofino_name: 'tofino-1',
+    tofino_chip: 'tofino',
     tofino_version: 1,
     server_id: null,
     server_name: null,
@@ -31,6 +32,7 @@ const bookings: BookingView[] = [
     resource_name: 'tofino-2',
     tofino_id: 't2',
     tofino_name: 'tofino-2',
+    tofino_chip: 'tofino',
     tofino_version: 2,
     server_id: null,
     server_name: null,
@@ -48,6 +50,7 @@ const bookings: BookingView[] = [
     resource_name: 'Pennywise',
     tofino_id: null,
     tofino_name: null,
+    tofino_chip: null,
     tofino_version: null,
     server_id: 'pennywise',
     server_name: 'Pennywise',
@@ -58,14 +61,32 @@ const bookings: BookingView[] = [
     comment: 'kernel test',
     created_at: 1_760_000_000,
   },
+  {
+    id: 'b4',
+    resource_type: 'tofino',
+    resource_id: 'x2',
+    resource_name: 'x2-unnamed',
+    tofino_id: 'x2',
+    tofino_name: 'x2-unnamed',
+    tofino_chip: 'x2',
+    tofino_version: null,
+    server_id: null,
+    server_name: null,
+    user_id: 'u3',
+    user_display_name: 'Carol',
+    start_ts: 1_760_500_000,
+    end_ts: 1_760_503_600,
+    comment: null,
+    created_at: 1_760_000_000,
+  },
 ]
 
 const rows = buildReservationRows(bookings)
 
 describe('buildReservationRows', () => {
-  it('includes only actual Tofino and server bookings', () => {
-    expect(rows).toHaveLength(3)
-    expect(rows.filter((r) => r.kind === 'tofino')).toHaveLength(2)
+  it('includes only actual switch and server bookings', () => {
+    expect(rows).toHaveLength(4)
+    expect(rows.filter((r) => r.kind === 'tofino')).toHaveLength(3)
     expect(rows.filter((r) => r.kind === 'server')).toHaveLength(1)
   })
 
@@ -74,11 +95,20 @@ describe('buildReservationRows', () => {
     expect(b1?.startTs).toBe(1_760_200_000)
     expect(b1?.endTs).toBe(1_760_203_600)
   })
+
+  it('labels switch rows with their model', () => {
+    expect(rows.map((r) => r.detail)).toEqual([
+      'Tofino 1',
+      'Tofino 2',
+      'Bare-metal server',
+      'X2',
+    ])
+  })
 })
 
 describe('filterReservations', () => {
   it('passes everything through with default filters', () => {
-    expect(filterReservations(rows, defaultReservationFilters)).toHaveLength(3)
+    expect(filterReservations(rows, defaultReservationFilters)).toHaveLength(4)
   })
 
   it('filters by device type', () => {
@@ -86,7 +116,7 @@ describe('filterReservations', () => {
       ...defaultReservationFilters,
       deviceType: 'tofino',
     })
-    expect(tofinos.map((r) => r.kind)).toEqual(['tofino', 'tofino'])
+    expect(tofinos.map((r) => r.kind)).toEqual(['tofino', 'tofino', 'tofino'])
 
     const servers = filterReservations(rows, {
       ...defaultReservationFilters,
@@ -95,12 +125,18 @@ describe('filterReservations', () => {
     expect(servers.map((r) => r.key)).toEqual(['booking-b3'])
   })
 
-  it('filters by Tofino version (implies tofino rows only)', () => {
+  it('filters by switch model (implies switch rows only)', () => {
     const v2 = filterReservations(rows, {
       ...defaultReservationFilters,
-      tofinoVersion: 2,
+      switchModel: 'tofino2',
     })
     expect(v2.map((r) => r.key)).toEqual(['booking-b2'])
+
+    const x2 = filterReservations(rows, {
+      ...defaultReservationFilters,
+      switchModel: 'x2',
+    })
+    expect(x2.map((r) => r.key)).toEqual(['booking-b4'])
   })
 
   it('filters by user across resource types', () => {

@@ -2158,6 +2158,17 @@
             "type": "integer",
             "format": "int64"
           },
+          "tofino_chip": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SwitchChip",
+                "description": "Switch ASIC family of a switch booking; null for server bookings."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "tofino_id": {
             "type": [
               "string",
@@ -2175,7 +2186,8 @@
               "integer",
               "null"
             ],
-            "format": "int64"
+            "format": "int64",
+            "description": "Tofino generation; null for servers and non-Tofino switches."
           },
           "user_display_name": {
             "type": "string"
@@ -2637,14 +2649,24 @@
       "CreateTofinoRequest": {
         "type": "object",
         "required": [
-          "name",
-          "version"
+          "name"
         ],
         "properties": {
           "active": {
             "type": [
               "boolean",
               "null"
+            ]
+          },
+          "chip": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SwitchChip",
+                "description": "Switch ASIC family; defaults to `tofino`. Creating an `x2` switch also\ndocuments its 16 OSFP front-panel ports (`1/0`..`16/0`, 800G)."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "name": {
@@ -2657,8 +2679,12 @@
             ]
           },
           "version": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Tofino generation (1 or 2): required for `tofino`, omitted otherwise."
           }
         }
       },
@@ -3868,6 +3894,14 @@
           }
         }
       },
+      "SwitchChip": {
+        "type": "string",
+        "description": "Switch ASIC family of a programmable switch. The `tofinos` table and the\n`/tofinos` routes predate non-Tofino switches and keep their names; `chip`\ntells the models apart.",
+        "enum": [
+          "tofino",
+          "x2"
+        ]
+      },
       "TofinoPortView": {
         "type": "object",
         "required": [
@@ -3894,7 +3928,8 @@
           },
           "dev_port": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Device port; -1 when not documented yet."
           },
           "fp_port": {
             "type": "string",
@@ -3987,7 +4022,7 @@
         "required": [
           "id",
           "name",
-          "version",
+          "chip",
           "notes",
           "active",
           "created_at",
@@ -3996,6 +4031,10 @@
         "properties": {
           "active": {
             "type": "boolean"
+          },
+          "chip": {
+            "$ref": "#/components/schemas/SwitchChip",
+            "description": "Switch ASIC family: `tofino` or `x2`."
           },
           "created_at": {
             "type": "integer",
@@ -4022,8 +4061,12 @@
             "format": "int64"
           },
           "version": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Tofino generation (1 or 2); null for non-Tofino chips."
           }
         }
       },
@@ -4379,6 +4422,17 @@
             "type": [
               "boolean",
               "null"
+            ]
+          },
+          "chip": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SwitchChip",
+                "description": "Changing the chip to `x2` clears `version` and documents any missing\nOSFP front-panel ports; changing it to `tofino` requires `version`."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "name": {

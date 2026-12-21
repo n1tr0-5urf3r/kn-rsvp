@@ -93,6 +93,7 @@ pub fn openapi_json() -> String {
             devices::NicClaimView,
             devices::TofinosResponse,
             devices::TofinoView,
+            devices::SwitchChip,
             devices::UsersResponse,
             devices::UserSummary,
             devices::CreateServerRequest,

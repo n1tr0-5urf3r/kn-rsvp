@@ -134,7 +134,7 @@ const KIND_ICON: Record<MgmtNode['kind'], typeof Cpu> = {
 const KIND_LABEL: Record<MgmtNode['kind'], string> = {
   switch: 'Switch',
   server: 'Server',
-  tofino: 'Tofino',
+  tofino: 'Programmable switch',
   text: 'External',
 }
 
@@ -1012,7 +1012,7 @@ export function ManagementTopologyPage() {
     },
     {
       key: 'endpoints',
-      title: 'Servers, Tofinos & other endpoints',
+      title: 'Servers, programmable switches & other endpoints',
       align: 'center' as const,
       nodes: orderRow(byRow[ROW_ENDPOINT]),
     },
@@ -1173,7 +1173,7 @@ export function ManagementTopologyPage() {
           <h2 className="font-display text-lg font-black">Management topology</h2>
           <Card>
             <p className="text-sm font-bold text-berry-700/70 dark:text-rose-100/70">
-              No management links yet. Cable some switch ports to servers, Tofinos or other
+              No management links yet. Cable some switch ports to servers, programmable switches or other
               switches to see them here.
             </p>
           </Card>

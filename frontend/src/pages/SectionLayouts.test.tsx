@@ -20,7 +20,7 @@ describe('section layouts', () => {
       screen.getByRole('navigation', { name: 'Testbed sections' }),
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /^Servers/ })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /^Tofinos/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /^Switches/ })).toHaveAttribute(
       'aria-current',
       'page',
     )

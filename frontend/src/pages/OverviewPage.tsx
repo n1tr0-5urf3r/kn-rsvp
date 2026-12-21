@@ -13,6 +13,7 @@ import {
   filterReservations,
   type ReservationFilters,
 } from '../lib/filters'
+import { SWITCH_MODEL_OPTIONS } from '../lib/switchModel'
 
 export function OverviewPage() {
   const { data: me } = useMe()
@@ -156,7 +157,7 @@ export function OverviewPage() {
           Upcoming reservations
         </h2>
         <p className="mt-1 text-sm font-bold text-berry-700/70 dark:text-rose-100/70">
-          Bookings for reservable Tofinos and bare-metal servers during the
+          Bookings for reservable switches and bare-metal servers during the
           next month.
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -171,25 +172,25 @@ export function OverviewPage() {
             }
           >
             <option value="all">All devices</option>
-            <option value="tofino">Tofinos</option>
+            <option value="tofino">Switches</option>
             <option value="server">Bare-metal servers</option>
           </Select>
           <Select
-            aria-label="Filter by Tofino version"
-            value={String(filters.tofinoVersion)}
+            aria-label="Filter by switch model"
+            value={filters.switchModel}
             onChange={(e) =>
               setFilters({
                 ...filters,
-                tofinoVersion:
-                  e.target.value === 'all'
-                    ? 'all'
-                    : (Number(e.target.value) as 1 | 2),
+                switchModel: e.target.value as ReservationFilters['switchModel'],
               })
             }
           >
-            <option value="all">Any Tofino version</option>
-            <option value="1">Tofino 1</option>
-            <option value="2">Tofino 2</option>
+            <option value="all">Any switch model</option>
+            {SWITCH_MODEL_OPTIONS.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.label}
+              </option>
+            ))}
           </Select>
           <Select
             aria-label="Filter by user"
@@ -233,7 +234,7 @@ export function OverviewPage() {
                   >
                     <td className="rounded-l-2xl px-3 py-2">
                       <span className="mr-2 rounded-full bg-primary/10 px-2 py-0.5 text-[0.65rem] font-black uppercase text-primary dark:bg-blush/15 dark:text-blush">
-                        {row.kind === 'tofino' ? 'Tofino' : 'Server'}
+                        {row.kind === 'tofino' ? 'Switch' : 'Server'}
                       </span>
                       {row.deviceName}
                     </td>

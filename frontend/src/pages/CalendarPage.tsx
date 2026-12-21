@@ -40,6 +40,7 @@ import { useToast } from '../lib/toast'
 import { cn } from '../lib/cn'
 import { tofinoAccent } from '../lib/tofinoColors'
 import { resourceCodeMap } from '../lib/resourceCode'
+import { switchModelLabel } from '../lib/switchModel'
 
 const DURATION_OPTIONS = [1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 24, 48]
 const END_HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) =>
@@ -551,7 +552,7 @@ export function CalendarPage() {
         type: 'tofino' as const,
         id: tofino.id,
         name: tofino.name,
-        detail: `Tofino ${tofino.version}`,
+        detail: switchModelLabel(tofino),
         active: tofino.active,
       })),
       ...reservableServers.map((server) => ({

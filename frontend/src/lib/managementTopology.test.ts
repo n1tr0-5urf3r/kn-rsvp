@@ -263,6 +263,7 @@ describe('buildManagementTopology', () => {
     const tofino: Tofino = {
       id: 'tof-1',
       name: 'Carrie',
+      chip: 'tofino',
       version: 1,
       notes: null,
       active: true,

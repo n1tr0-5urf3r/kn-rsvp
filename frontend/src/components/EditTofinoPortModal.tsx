@@ -10,6 +10,7 @@ import {
   type PeerDraft,
 } from './PeerPicker'
 import { FieldLabel, TextArea, TextInput } from './Select'
+import { formatDevPort } from '../lib/switchModel'
 
 function peerDraftOf(port: TofinoPort, ports: TofinoPort[]): PeerDraft {
   if (port.peer_port_id) {
@@ -46,7 +47,7 @@ function PortFacts({ port }: { port: TofinoPort }) {
     <dl className="grid grid-cols-3 gap-2 rounded-2xl bg-primary/5 px-4 py-3 text-sm font-bold dark:bg-white/5">
       {[
         ['Front panel', port.fp_port],
-        ['Dev port', String(port.dev_port)],
+        ['Dev port', formatDevPort(port.dev_port)],
         ['Pipe', port.pipe || '—'],
       ].map(([label, value]) => (
         <div key={label}>

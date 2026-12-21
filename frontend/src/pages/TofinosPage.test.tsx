@@ -8,10 +8,11 @@ import { ToastProvider } from '../lib/toast'
 import { TofinosPage } from './TofinosPage'
 
 const tofinos = [
-  { id: 'carrie', name: 'Carrie', version: 1, notes: '', active: true },
-  { id: 'pazuzu', name: 'Pazuzu', version: 1, notes: '', active: true },
-  { id: 'donnie', name: 'Donnie', version: 2, notes: '', active: true },
-  { id: 'frank', name: 'Frank', version: 2, notes: '', active: true },
+  { id: 'carrie', name: 'Carrie', chip: 'tofino', version: 1, notes: '', active: true },
+  { id: 'pazuzu', name: 'Pazuzu', chip: 'tofino', version: 1, notes: '', active: true },
+  { id: 'donnie', name: 'Donnie', chip: 'tofino', version: 2, notes: '', active: true },
+  { id: 'frank', name: 'Frank', chip: 'tofino', version: 2, notes: '', active: true },
+  { id: 'x2', name: 'x2-unnamed', chip: 'x2', version: null, notes: '', active: true },
 ]
 
 const donniePort: TofinoPort = {
@@ -81,7 +82,7 @@ describe('TofinosPage', () => {
     )
 
     expect(
-      await screen.findByText('Front-panel overview of every switch.'),
+      await screen.findByText('Front-panel overview of every programmable switch.'),
     ).toBeInTheDocument()
     const faceplates = await screen.findAllByLabelText(/front-panel port map/)
     expect(
@@ -91,7 +92,10 @@ describe('TofinosPage', () => {
       'Frank front-panel port map',
       'Pazuzu front-panel port map',
       'Carrie front-panel port map',
+      'x2-unnamed front-panel port map',
     ])
+    expect(screen.getByText('X2')).toBeInTheDocument()
+    expect(screen.getByText(/Edgecore EXP800-16O/)).toBeInTheDocument()
     expect(
       screen
         .getAllByRole('link', { name: /Details/ })
@@ -101,6 +105,7 @@ describe('TofinosPage', () => {
       '/tofinos/frank',
       '/tofinos/pazuzu',
       '/tofinos/carrie',
+      '/tofinos/x2',
     ])
   })
 

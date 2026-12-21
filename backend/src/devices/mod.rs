@@ -20,7 +20,7 @@ use crate::{
 /// the composed strings stay `&'static str`, as sqlx requires.
 macro_rules! tofino_select {
     () => {
-        "SELECT t.id, t.name, t.version, t.notes, t.active, t.created_at,
+        "SELECT t.id, t.name, t.chip, t.version, t.notes, t.active, t.created_at,
                 t.updated_at, ms.name AS mgmt_switch_name, mp.name AS mgmt_port_name
          FROM tofinos t
          LEFT JOIN management_switch_ports mp ON mp.id = t.mgmt_peer_port_id
@@ -130,11 +130,32 @@ pub struct ServersResponse {
     pub servers: Vec<ServerWithNics>,
 }
 
+/// Switch ASIC family of a programmable switch. The `tofinos` table and the
+/// `/tofinos` routes predate non-Tofino switches and keep their names; `chip`
+/// tells the models apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
+pub enum SwitchChip {
+    /// Intel Tofino 1 or 2; `version` says which.
+    Tofino,
+    /// X2 in an Edgecore EXP800-16O: 16 × 800G OSFP front-panel ports.
+    X2,
+}
+
+/// Front-panel cages of an X2 switch (Edgecore EXP800-16O).
+pub const X2_FRONT_PANEL_PORTS: i64 = 16;
+/// Native speed of one X2 OSFP cage, in Gbit/s.
+pub const X2_PORT_SPEED_GBPS: f64 = 800.0;
+
 #[derive(Serialize, ToSchema)]
 pub struct TofinoView {
     pub id: String,
     pub name: String,
-    pub version: i64,
+    /// Switch ASIC family: `tofino` or `x2`.
+    pub chip: SwitchChip,
+    /// Tofino generation (1 or 2); null for non-Tofino chips.
+    pub version: Option<i64>,
     pub notes: String,
     pub active: bool,
     pub created_at: i64,
@@ -349,7 +370,11 @@ pub enum NicPeerInput {
 #[derive(Deserialize, ToSchema)]
 pub struct CreateTofinoRequest {
     pub name: String,
-    pub version: i64,
+    /// Switch ASIC family; defaults to `tofino`. Creating an `x2` switch also
+    /// documents its 16 OSFP front-panel ports (`1/0`..`16/0`, 800G).
+    pub chip: Option<SwitchChip>,
+    /// Tofino generation (1 or 2): required for `tofino`, omitted otherwise.
+    pub version: Option<i64>,
     pub notes: Option<String>,
     pub active: Option<bool>,
 }
@@ -357,6 +382,9 @@ pub struct CreateTofinoRequest {
 #[derive(Deserialize, ToSchema)]
 pub struct UpdateTofinoRequest {
     pub name: Option<String>,
+    /// Changing the chip to `x2` clears `version` and documents any missing
+    /// OSFP front-panel ports; changing it to `tofino` requires `version`.
+    pub chip: Option<SwitchChip>,
     pub version: Option<i64>,
     pub notes: Option<String>,
     pub active: Option<bool>,
@@ -509,12 +537,14 @@ pub(crate) async fn list_tofinos(
     }))
 }
 
-/// (id, name, version, notes, active, created_at, updated_at, mgmt_switch_name,
-/// mgmt_port_name) — the last two derive the read-only management link label.
+/// (id, name, chip, version, notes, active, created_at, updated_at,
+/// mgmt_switch_name, mgmt_port_name) — the last two derive the read-only
+/// management link label.
 type TofinoRow = (
     String,
     String,
-    i64,
+    SwitchChip,
+    Option<i64>,
     String,
     i64,
     i64,
@@ -524,7 +554,8 @@ type TofinoRow = (
 );
 
 fn tofino_view(row: TofinoRow) -> TofinoView {
-    let (id, name, version, notes, active, created_at, updated_at, mgmt_switch, mgmt_port) = row;
+    let (id, name, chip, version, notes, active, created_at, updated_at, mgmt_switch, mgmt_port) =
+        row;
     let mgmt_peer_label = match (mgmt_switch, mgmt_port) {
         (Some(switch), Some(port)) => Some(format!("{switch} {port}")),
         _ => None,
@@ -532,6 +563,7 @@ fn tofino_view(row: TofinoRow) -> TofinoView {
     TofinoView {
         id,
         name,
+        chip,
         version,
         notes,
         active: active != 0,
@@ -1176,27 +1208,32 @@ pub(crate) async fn free_nic(
 )]
 pub(crate) async fn create_tofino(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
     Json(input): Json<CreateTofinoRequest>,
 ) -> ApiResult<(StatusCode, Json<TofinoView>)> {
     let name = require_non_empty(&input.name, "name")?;
-    validate_tofino_version(input.version)?;
+    let chip = input.chip.unwrap_or(SwitchChip::Tofino);
+    validate_switch_model(chip, input.version)?;
     let id = Uuid::new_v4().to_string();
     let now = now_ts();
+    let mut tx = state.db.begin().await?;
     sqlx::query(
-        "INSERT INTO tofinos (id, name, version, notes, active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tofinos (id, name, chip, version, notes, active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(&name)
+    .bind(chip)
     .bind(input.version)
     .bind(input.notes.as_deref().unwrap_or(""))
     .bind(input.active.unwrap_or(true) as i64)
     .bind(now)
     .bind(now)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await
     .map_err(|err| ApiError::conflict_on_unique(err, "tofino name already exists"))?;
+    seed_front_panel(&mut tx, &id, chip, &admin.0.id).await?;
+    tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(load_tofino(&state, &id).await?)))
 }
@@ -1211,7 +1248,7 @@ pub(crate) async fn create_tofino(
 )]
 pub(crate) async fn update_tofino(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
     Path(id): Path<String>,
     Json(input): Json<UpdateTofinoRequest>,
 ) -> ApiResult<Json<TofinoView>> {
@@ -1220,23 +1257,36 @@ pub(crate) async fn update_tofino(
         Some(value) => require_non_empty(&value, "name")?,
         None => existing.name,
     };
-    let version = input.version.unwrap_or(existing.version);
-    validate_tofino_version(version)?;
+    let chip = input.chip.unwrap_or(existing.chip);
+    // A chip change drops the old generation unless a new one is supplied.
+    let version = match input.version {
+        Some(version) => Some(version),
+        None if chip == existing.chip => existing.version,
+        None => None,
+    };
+    validate_switch_model(chip, version)?;
     let notes = input.notes.unwrap_or(existing.notes);
     let active = input.active.unwrap_or(existing.active);
+    let mut tx = state.db.begin().await?;
     sqlx::query(
-        "UPDATE tofinos SET name = ?, version = ?, notes = ?, active = ?, updated_at = ?
+        "UPDATE tofinos SET name = ?, chip = ?, version = ?, notes = ?, active = ?,
+                            updated_at = ?
          WHERE id = ?",
     )
     .bind(&name)
+    .bind(chip)
     .bind(version)
     .bind(&notes)
     .bind(active as i64)
     .bind(now_ts())
     .bind(&id)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await
     .map_err(|err| ApiError::conflict_on_unique(err, "tofino name already exists"))?;
+    if chip != existing.chip {
+        seed_front_panel(&mut tx, &id, chip, &admin.0.id).await?;
+    }
+    tx.commit().await?;
 
     Ok(Json(load_tofino(&state, &id).await?))
 }
@@ -1367,9 +1417,51 @@ fn validate_nic_speed(speed_gbps: f64) -> ApiResult<()> {
     Ok(())
 }
 
-fn validate_tofino_version(version: i64) -> ApiResult<()> {
-    if version != 1 && version != 2 {
-        return Err(ApiError::BadRequest("version must be 1 or 2".into()));
+/// Tofinos need a generation (1 or 2); other chips must not carry one.
+fn validate_switch_model(chip: SwitchChip, version: Option<i64>) -> ApiResult<()> {
+    match (chip, version) {
+        (SwitchChip::Tofino, Some(1 | 2)) | (SwitchChip::X2, None) => Ok(()),
+        (SwitchChip::Tofino, _) => Err(ApiError::BadRequest(
+            "version must be 1 or 2 for a tofino".into(),
+        )),
+        (SwitchChip::X2, Some(_)) => Err(ApiError::BadRequest(
+            "version only applies to tofino switches".into(),
+        )),
+    }
+}
+
+/// Documents the fixed front panel of a chip whose hardware is known: an X2
+/// (Edgecore EXP800-16O) gets its 16 OSFP cages as `1/0`..`16/0` at 800G.
+/// Dev ports are not known up front and stay undocumented until a Markdown
+/// import fills them in. Existing ports are kept (`INSERT OR IGNORE`).
+async fn seed_front_panel(
+    tx: &mut sqlx::SqliteConnection,
+    tofino_id: &str,
+    chip: SwitchChip,
+    user_id: &str,
+) -> ApiResult<()> {
+    if chip != SwitchChip::X2 {
+        return Ok(());
+    }
+    let now = now_ts();
+    for number in 1..=X2_FRONT_PANEL_PORTS {
+        sqlx::query(
+            "INSERT OR IGNORE INTO tofino_ports
+                 (id, tofino_id, fp_port, dev_port, pipe, speed_gbps, sort_order,
+                  updated_by, created_at, updated_at)
+             VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(tofino_id)
+        .bind(format!("{number}/0"))
+        .bind(ports::UNDOCUMENTED_DEV_PORT)
+        .bind(X2_PORT_SPEED_GBPS)
+        .bind(number)
+        .bind(user_id)
+        .bind(now)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
     }
     Ok(())
 }

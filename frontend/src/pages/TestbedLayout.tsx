@@ -11,8 +11,8 @@ const tabs: SectionTab[] = [
   },
   {
     to: '/tofinos',
-    label: 'Tofinos',
-    description: 'Switch ports and cabling',
+    label: 'Switches',
+    description: 'Tofino and X2 ports and cabling',
     icon: Cpu,
   },
   {

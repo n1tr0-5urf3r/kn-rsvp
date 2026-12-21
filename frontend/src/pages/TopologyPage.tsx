@@ -31,6 +31,7 @@ import {
   usageKey,
   usageName,
 } from '../lib/usageColors'
+import { formatDevPort, switchModelLabel } from '../lib/switchModel'
 
 type Endpoint = {
   id: string
@@ -302,7 +303,7 @@ function TofinoNode({
         <span className="font-display text-lg font-black">{tofino.name}</span>
       </button>
       <p className="mt-1 text-[0.65rem] font-black uppercase tracking-wide opacity-60">
-        Tofino {tofino.version} ·{' '}
+        {switchModelLabel(tofino)} ·{' '}
         {isFiltered
           ? `${layout.endpoints.length} shown · ${totalLinkedPorts} linked total`
           : `${totalLinkedPorts} linked · ${Math.max(
@@ -447,7 +448,7 @@ function portEndpoint(
     label: port.fp_port,
     details: [
       { label: 'Peer', value: port.peer_label || 'Not connected' },
-      { label: 'Dev port', value: String(port.dev_port) },
+      { label: 'Dev port', value: formatDevPort(port.dev_port) },
       ...(port.pipe ? [{ label: 'Pipe', value: port.pipe }] : []),
       ...(port.speed_gbps
         ? [{ label: 'Speed', value: formatSpeed(port.speed_gbps) }]
@@ -736,7 +737,7 @@ export function TopologyPage() {
           Testbed topology
         </h2>
         <p className="mt-1 text-sm font-bold text-berry-700/70 dark:text-rose-100/70">
-          Every linked Tofino port and server NIC is shown as its own endpoint.
+          Every linked switch port and server NIC is shown as its own endpoint.
         </p>
       </div>
 
@@ -787,7 +788,7 @@ export function TopologyPage() {
                 }
               >
                 <option value="all">All link types</option>
-                <option value="tofino">Tofino ↔ Tofino</option>
+                <option value="tofino">Switch ↔ switch</option>
                 <option value="server">Links involving server NICs</option>
                 <option value="external">Free-text endpoints</option>
               </Select>
@@ -833,7 +834,7 @@ export function TopologyPage() {
           <div className="mt-3 flex flex-wrap gap-4 text-xs font-black opacity-65">
             <span className="inline-flex items-center gap-2">
               <span className="w-8 border-t-2 border-dashed border-current" />
-              Tofino port ↔ Tofino port
+              Switch port ↔ switch port
             </span>
             <span className="inline-flex items-center gap-2">
               <span className="h-0.5 w-8 bg-current" />
@@ -858,7 +859,7 @@ export function TopologyPage() {
             }}
           >
             <span className="absolute left-5 top-3 text-xs font-black uppercase tracking-[0.2em] opacity-45">
-              Tofino switches · linked ports
+              Programmable switches · linked ports
             </span>
             <span className="absolute bottom-7 left-5 text-xs font-black uppercase tracking-[0.2em] opacity-45">
               Servers · linked NICs

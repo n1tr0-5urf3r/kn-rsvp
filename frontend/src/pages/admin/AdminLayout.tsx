@@ -3,7 +3,7 @@ import { cn } from '../../lib/cn'
 
 const tabs = [
   { to: '/admin/devices', label: 'Devices' },
-  { to: '/admin/tofinos', label: 'Tofinos' },
+  { to: '/admin/tofinos', label: 'Switches' },
   { to: '/admin/caldav', label: 'CalDAV' },
   { to: '/admin/settings', label: 'Settings' },
 ]

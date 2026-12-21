@@ -1,5 +1,10 @@
 /** Upcoming resource bookings shown on the overview page. */
-import type { BookingView, TofinoVersion } from '../api/types'
+import type { BookingView } from '../api/types'
+import {
+  switchModelKey,
+  switchModelLabel,
+  type SwitchModelKey,
+} from './switchModel'
 
 export type ReservationRow = {
   kind: 'tofino' | 'server'
@@ -8,7 +13,8 @@ export type ReservationRow = {
   detail: string
   userId: string
   userName: string
-  tofinoVersion: TofinoVersion | null
+  /** Switch model of a switch booking; null for servers. */
+  switchModel: SwitchModelKey | null
   startTs: number
   endTs: number
   /** Booking comment shown in the extra info column. */
@@ -19,17 +25,22 @@ export type ReservationRow = {
 export function buildReservationRows(
   bookings: BookingView[],
 ): ReservationRow[] {
-  return bookings.map((booking) => ({
+  return bookings.map((booking) => {
+    const model =
+      booking.resource_type === 'tofino'
+        ? {
+            chip: booking.tofino_chip ?? 'tofino',
+            version: booking.tofino_version,
+          }
+        : null
+    return {
     kind: booking.resource_type,
     key: `booking-${booking.id}`,
     deviceName: booking.resource_name,
-    detail:
-      booking.resource_type === 'tofino'
-        ? `Tofino ${booking.tofino_version}`
-        : 'Bare-metal server',
+    detail: model ? switchModelLabel(model) : 'Bare-metal server',
     userId: booking.user_id,
     userName: booking.user_display_name,
-    tofinoVersion: booking.tofino_version,
+    switchModel: model ? switchModelKey(model) : null,
     startTs: booking.start_ts,
     endTs: booking.end_ts,
     info: booking.comment ?? '',
@@ -41,19 +52,20 @@ export function buildReservationRows(
       .filter(Boolean)
       .join(' ')
       .toLowerCase(),
-  }))
+    }
+  })
 }
 
 export type ReservationFilters = {
   deviceType: 'all' | 'tofino' | 'server'
-  tofinoVersion: TofinoVersion | 'all'
+  switchModel: SwitchModelKey | 'all'
   userId: string | 'all'
   query: string
 }
 
 export const defaultReservationFilters: ReservationFilters = {
   deviceType: 'all',
-  tofinoVersion: 'all',
+  switchModel: 'all',
   userId: 'all',
   query: '',
 }
@@ -67,10 +79,8 @@ export function filterReservations(
     if (filters.deviceType !== 'all' && row.kind !== filters.deviceType) {
       return false
     }
-    if (filters.tofinoVersion !== 'all') {
-      if (row.kind !== 'tofino' || row.tofinoVersion !== filters.tofinoVersion) {
-        return false
-      }
+    if (filters.switchModel !== 'all' && row.switchModel !== filters.switchModel) {
+      return false
     }
     if (filters.userId !== 'all' && row.userId !== filters.userId) {
       return false

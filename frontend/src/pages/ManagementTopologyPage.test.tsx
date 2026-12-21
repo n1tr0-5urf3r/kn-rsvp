@@ -176,6 +176,7 @@ function mockApi() {
                 {
                   id: 'tof-carrie',
                   name: 'Carrie',
+                  chip: 'tofino',
                   version: 1,
                   notes: null,
                   active: true,

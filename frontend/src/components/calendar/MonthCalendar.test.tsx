@@ -14,6 +14,7 @@ const booking: BookingView = {
   resource_name: 'Pennywise',
   tofino_id: null,
   tofino_name: null,
+  tofino_chip: null,
   tofino_version: null,
   server_id: 'pennywise',
   server_name: 'Pennywise',

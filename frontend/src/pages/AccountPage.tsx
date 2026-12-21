@@ -254,7 +254,7 @@ export H="Authorization: Bearer $RSVP_TOKEN"
 start=$(( $(date +%s) / 3600 * 3600 ))   # bookings start on a full hour
 end=$(( start + 2 * 3600 ))
 
-# Which Tofinos / servers are free right now?
+# Which switches / servers are free right now?
 curl -sH "$H" "$RSVP/availability?from=$start&to=$end"
 
 # Reserve one by name (409 if someone else got it first)

@@ -1677,3 +1677,170 @@ async fn freeing_a_nic_removes_everything_on_both_ends() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn x2_switch_is_bookable_and_gets_its_osfp_front_panel() {
+    let (_state, app) = test_app().await;
+    let admin = login(&app, "admin", true).await;
+    let user = login(&app, "bob", false).await;
+
+    // The chip decides whether a Tofino generation is required or forbidden.
+    for invalid in [
+        json!({"name": "x2-bad", "chip": "x2", "version": 2}),
+        json!({"name": "tofino-bad", "chip": "tofino"}),
+        json!({"name": "tofino-bad", "version": 3}),
+    ] {
+        let (status, _) = request(
+            &app,
+            "POST",
+            "/api/v1/admin/tofinos",
+            Some(&admin),
+            Some(invalid),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    let (status, x2) = request(
+        &app,
+        "POST",
+        "/api/v1/admin/tofinos",
+        Some(&admin),
+        Some(json!({"name": "x2-unnamed", "chip": "x2"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(x2["chip"], "x2");
+    assert!(x2["version"].is_null());
+    let x2_id = x2["id"].as_str().unwrap().to_string();
+
+    let (status, body) = request(
+        &app,
+        "GET",
+        &format!("/api/v1/tofino-ports?tofino_id={x2_id}"),
+        Some(&user),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let ports = body["ports"].as_array().unwrap();
+    let fp_ports: Vec<&str> = ports
+        .iter()
+        .map(|port| port["fp_port"].as_str().unwrap())
+        .collect();
+    let expected: Vec<String> = (1..=16).map(|n| format!("{n}/0")).collect();
+    assert_eq!(fp_ports, expected);
+    assert!(ports.iter().all(|port| port["speed_gbps"] == 800.0));
+    assert!(ports.iter().all(|port| port["dev_port"] == -1));
+
+    // Bookable by name, like any Tofino, and labeled with its chip.
+    let start = (rsvp::db::now_ts() / HOUR + 2) * HOUR;
+    let (status, booking) = request(
+        &app,
+        "POST",
+        "/api/v1/bookings",
+        Some(&user),
+        Some(json!({"resource": "x2-unnamed", "start_ts": start, "end_ts": start + HOUR})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(booking["resource_type"], "tofino");
+    assert_eq!(booking["tofino_chip"], "x2");
+    assert!(booking["tofino_version"].is_null());
+
+    // Renaming keeps the chip; asking an X2 for a generation is refused.
+    let (status, renamed) = request(
+        &app,
+        "PATCH",
+        &format!("/api/v1/admin/tofinos/{x2_id}"),
+        Some(&admin),
+        Some(json!({"name": "x2-final"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(renamed["chip"], "x2");
+    let (status, _) = request(
+        &app,
+        "PATCH",
+        &format!("/api/v1/admin/tofinos/{x2_id}"),
+        Some(&admin),
+        Some(json!({"version": 2})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn changing_a_switch_chip_moves_the_generation_and_seeds_ports() {
+    let (_state, app) = test_app().await;
+    let admin = login(&app, "admin", true).await;
+
+    let (_, tofino) = request(
+        &app,
+        "POST",
+        "/api/v1/admin/tofinos",
+        Some(&admin),
+        Some(json!({"name": "mislabeled", "version": 1})),
+    )
+    .await;
+    assert_eq!(tofino["chip"], "tofino");
+    let id = tofino["id"].as_str().unwrap().to_string();
+
+    // A pre-existing port survives; the other 15 cages are added.
+    let (status, _) = request(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/tofinos/{id}/ports"),
+        Some(&admin),
+        Some(json!({"fp_port": "3/0", "dev_port": 7, "comment": "keep me"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, x2) = request(
+        &app,
+        "PATCH",
+        &format!("/api/v1/admin/tofinos/{id}"),
+        Some(&admin),
+        Some(json!({"chip": "x2"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(x2["chip"], "x2");
+    assert!(x2["version"].is_null());
+
+    let (_, body) = request(
+        &app,
+        "GET",
+        &format!("/api/v1/tofino-ports?tofino_id={id}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    let ports = body["ports"].as_array().unwrap();
+    assert_eq!(ports.len(), 16);
+    let kept = ports.iter().find(|port| port["fp_port"] == "3/0").unwrap();
+    assert_eq!(kept["dev_port"], 7);
+    assert_eq!(kept["comment"], "keep me");
+
+    // Back to Tofino only with an explicit generation.
+    let (status, _) = request(
+        &app,
+        "PATCH",
+        &format!("/api/v1/admin/tofinos/{id}"),
+        Some(&admin),
+        Some(json!({"chip": "tofino"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, back) = request(
+        &app,
+        "PATCH",
+        &format!("/api/v1/admin/tofinos/{id}"),
+        Some(&admin),
+        Some(json!({"chip": "tofino", "version": 2})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(back["version"], 2);
+}

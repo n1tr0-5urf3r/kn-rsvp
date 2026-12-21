@@ -22,7 +22,7 @@ A self-hosted reservation and inventory console for shared networking labs.
 
 - **Reservations** — book programmable switches and bare-metal servers in responsive week or month calendars. Conflicts are rejected atomically; editing and deletion stay owner-aware.
 - **Hardware inventory** — document servers, PCI functions, NUMA affinity, speeds, claims, cables, and peers. Related NIC functions are grouped into compact visual cards.
-- **Switch maps** — browse and edit interactive Tofino faceplates, import Markdown port maps, and keep both ends of every cable in sync.
+- **Switch maps** — browse and edit interactive faceplates for Tofino (32 × QSFP) and X2 / Edgecore EXP800-16O (16 × 800G OSFP) switches, import Markdown port maps, and keep both ends of every cable in sync.
 - **Topology** — follow the physical testbed from port to port with usage-aware colors, filters, cable labels, and per-endpoint details.
 - **Infrastructure** — map management switches, VLAN membership, trunks, BMC links, and the management topology in a separate admin workspace.
 - **Identity and operations** — Authentik OIDC, group-based access, admin tooling, light/dark themes, Swagger/OpenAPI, and one-way Nextcloud CalDAV sync with retry status.

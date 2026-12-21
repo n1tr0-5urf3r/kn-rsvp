@@ -37,6 +37,7 @@ function booking(
     resource_name: 'tofino-1',
     tofino_id: 't1',
     tofino_name: 'tofino-1',
+    tofino_chip: 'tofino',
     tofino_version: 1,
     server_id: null,
     server_name: null,

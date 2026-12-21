@@ -134,6 +134,7 @@ describe('TopologyPage', () => {
         {
           id: 'tof-1',
           name: 'Carrie',
+          chip: 'tofino',
           version: 1,
           notes: null,
           active: true,
@@ -200,6 +201,7 @@ describe('TopologyPage', () => {
         {
           id: 'tof-1',
           name: 'Carrie',
+          chip: 'tofino',
           version: 1,
           notes: null,
           active: true,
@@ -239,6 +241,7 @@ describe('TopologyPage', () => {
         {
           id: 'tof-1',
           name: 'Carrie',
+          chip: 'tofino',
           version: 1,
           notes: null,
           active: true,
@@ -247,6 +250,7 @@ describe('TopologyPage', () => {
         {
           id: 'tof-idle',
           name: 'Idle switch',
+          chip: 'tofino',
           version: 1,
           notes: null,
           active: true,

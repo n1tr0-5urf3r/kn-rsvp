@@ -108,7 +108,7 @@ export function PeerPicker({
           }
         >
           <option value="none">Not connected</option>
-          <option value="port">Tofino port</option>
+          <option value="port">Programmable switch port</option>
           {offerManagementPorts ? (
             <option value="mgmt">Management switch port</option>
           ) : null}
@@ -165,7 +165,7 @@ export function PeerPicker({
 
       {draft.kind === 'port' ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <FieldLabel label="Tofino">
+          <FieldLabel label="Programmable switch">
             <Select
               value={draft.deviceId}
               onChange={(event) =>
@@ -178,7 +178,7 @@ export function PeerPicker({
               required
             >
               <option value="" disabled>
-                Select a Tofino…
+                Select a switch…
               </option>
               {tofinos.map((tofino) => (
                 <option key={tofino.id} value={tofino.id}>

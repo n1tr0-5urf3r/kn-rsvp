@@ -736,9 +736,13 @@ export interface components {
             server_name?: string | null;
             /** Format: int64 */
             start_ts: number;
+            tofino_chip?: components["schemas"]["SwitchChip"] | null;
             tofino_id?: string | null;
             tofino_name?: string | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Tofino generation; null for servers and non-Tofino switches.
+             */
             tofino_version?: number | null;
             user_display_name: string;
             user_id: string;
@@ -869,10 +873,14 @@ export interface components {
         };
         CreateTofinoRequest: {
             active?: boolean | null;
+            chip?: components["schemas"]["SwitchChip"] | null;
             name: string;
             notes?: string | null;
-            /** Format: int64 */
-            version: number;
+            /**
+             * Format: int64
+             * @description Tofino generation (1 or 2): required for `tofino`, omitted otherwise.
+             */
+            version?: number | null;
         };
         CreateVlanRequest: {
             name?: string | null;
@@ -1233,10 +1241,20 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /**
+         * @description Switch ASIC family of a programmable switch. The `tofinos` table and the
+         *     `/tofinos` routes predate non-Tofino switches and keep their names; `chip`
+         *     tells the models apart.
+         * @enum {string}
+         */
+        SwitchChip: "tofino" | "x2";
         TofinoPortView: {
             cable_label: string;
             comment: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Device port; -1 when not documented yet.
+             */
             dev_port: number;
             /** @description Front-panel port, e.g. "1/0". */
             fp_port: string;
@@ -1274,6 +1292,8 @@ export interface components {
         };
         TofinoView: {
             active: boolean;
+            /** @description Switch ASIC family: `tofino` or `x2`. */
+            chip: components["schemas"]["SwitchChip"];
             /** Format: int64 */
             created_at: number;
             id: string;
@@ -1287,8 +1307,11 @@ export interface components {
             notes: string;
             /** Format: int64 */
             updated_at: number;
-            /** Format: int64 */
-            version: number;
+            /**
+             * Format: int64
+             * @description Tofino generation (1 or 2); null for non-Tofino chips.
+             */
+            version?: number | null;
         };
         TofinosResponse: {
             tofinos: components["schemas"]["TofinoView"][];
@@ -1373,6 +1396,7 @@ export interface components {
         };
         UpdateTofinoRequest: {
             active?: boolean | null;
+            chip?: components["schemas"]["SwitchChip"] | null;
             name?: string | null;
             notes?: string | null;
             /** Format: int64 */

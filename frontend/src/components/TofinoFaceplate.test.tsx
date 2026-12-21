@@ -104,4 +104,58 @@ describe('TofinoFaceplate', () => {
     await user.click(dimmed)
     expect(onPortClick).toHaveBeenCalledWith(second)
   })
+
+  it('renders the X2 as 16 OSFP cages with breakout lanes', () => {
+    const x2Port = (fpPort: string, overrides: Partial<TofinoPort> = {}) =>
+      port(fpPort, {
+        tofino_id: 'x2',
+        tofino_name: 'x2-unnamed',
+        dev_port: -1,
+        pipe: '',
+        speed_gbps: 800,
+        ...overrides,
+      })
+    const { container } = render(
+      <TofinoFaceplate
+        tofinoName="x2-unnamed"
+        chip="x2"
+        ports={[
+          x2Port('1/0', { peer_label: 'Pennywise 65.0' }),
+          x2Port('2/0'),
+          x2Port('9/0'),
+          x2Port('9/1', { speed_gbps: 400 }),
+          x2Port('17/0'),
+        ]}
+      />,
+    )
+
+    const cages = container.querySelectorAll('[data-cage-number]')
+    expect(cages).toHaveLength(16)
+    expect(screen.getByTitle('Port 16/0 is not documented')).toBeInTheDocument()
+    expect(screen.queryByTitle('Port 17/0 is not documented')).toBeNull()
+
+    // Two banks of 2 × 4 cages, odd ports on top.
+    const cage = (number: number) =>
+      container.querySelector<HTMLElement>(`[data-cage-number="${number}"]`)
+    expect(cage(1)).toHaveStyle({ gridColumn: '1', gridRow: '1' })
+    expect(cage(2)).toHaveStyle({ gridColumn: '1', gridRow: '2' })
+    expect(cage(7)).toHaveStyle({ gridColumn: '4', gridRow: '1' })
+    expect(cage(9)).toHaveStyle({ gridColumn: '1', gridRow: '1' })
+
+    expect(
+      screen.getByRole('button', {
+        name: 'x2-unnamed port 1/0: connected to Pennywise 65.0',
+      }),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('800G')).not.toHaveLength(0)
+    // Undocumented dev ports read as a dash rather than -1.
+    expect(screen.queryByText('-1')).toBeNull()
+    expect(
+      cage(9)?.querySelector('[data-breakout-lanes]'),
+    ).toHaveAttribute('data-breakout-lanes', '2')
+    // 9/1 (a breakout lane) and 17/0 (no such cage) stay in the table.
+    expect(
+      screen.getByText(/2 non-standard or breakout lanes remain available/),
+    ).toBeInTheDocument()
+  })
 })

@@ -116,7 +116,7 @@ export function ManagementPeerPicker({
           <option value="none">Not connected</option>
           <option value="port">Management switch port</option>
           <option value="nic">Server NIC</option>
-          <option value="tofino">Tofino management port</option>
+          <option value="tofino">Programmable switch management port</option>
           <option value="server">Server (IPMI — no specific NIC)</option>
           <option value="text">Other / free text</option>
         </Select>
@@ -210,7 +210,7 @@ export function ManagementPeerPicker({
       ) : null}
 
       {draft.kind === 'tofino' ? (
-        <FieldLabel label="Tofino">
+        <FieldLabel label="Programmable switch">
           <Select
             value={draft.endpointId}
             onChange={(event) =>
@@ -219,7 +219,7 @@ export function ManagementPeerPicker({
             required
           >
             <option value="" disabled>
-              Select a Tofino…
+              Select a switch…
             </option>
             {tofinos.map((tofino) => (
               <option key={tofino.id} value={tofino.id}>

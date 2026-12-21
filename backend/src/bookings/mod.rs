@@ -15,6 +15,7 @@ use crate::{
     auth::CurrentUser,
     caldav,
     db::now_ts,
+    devices::SwitchChip,
     error::{ApiError, ApiResult},
     settings,
 };
@@ -30,7 +31,7 @@ const MAX_AVAILABILITY_WINDOW_SECONDS: i64 = 366 * 24 * HOUR_SECONDS;
 macro_rules! booking_select {
     () => {
         "SELECT b.id, b.tofino_id, t.name AS tofino_name,
-                t.version AS tofino_version, b.server_id, s.name AS server_name, b.user_id,
+                t.chip AS tofino_chip, t.version AS tofino_version, b.server_id, s.name AS server_name, b.user_id,
                 u.display_name AS user_display_name, b.start_ts, b.end_ts, b.comment,
                 b.created_at
          FROM bookings b
@@ -60,6 +61,9 @@ pub struct BookingView {
     pub resource_name: String,
     pub tofino_id: Option<String>,
     pub tofino_name: Option<String>,
+    /// Switch ASIC family of a switch booking; null for server bookings.
+    pub tofino_chip: Option<SwitchChip>,
+    /// Tofino generation; null for servers and non-Tofino switches.
     pub tofino_version: Option<i64>,
     pub server_id: Option<String>,
     pub server_name: Option<String>,
@@ -152,6 +156,7 @@ struct BookingRow {
     id: String,
     tofino_id: Option<String>,
     tofino_name: Option<String>,
+    tofino_chip: Option<SwitchChip>,
     tofino_version: Option<i64>,
     server_id: Option<String>,
     server_name: Option<String>,
@@ -183,6 +188,7 @@ fn booking_view(row: BookingRow) -> BookingView {
         resource_name,
         tofino_id: row.tofino_id,
         tofino_name: row.tofino_name,
+        tofino_chip: row.tofino_chip,
         tofino_version: row.tofino_version,
         server_id: row.server_id,
         server_name: row.server_name,

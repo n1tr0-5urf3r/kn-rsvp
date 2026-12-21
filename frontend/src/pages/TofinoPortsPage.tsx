@@ -35,6 +35,11 @@ import { useToast } from '../lib/toast'
 import { cn } from '../lib/cn'
 import { orderTofinos } from '../lib/tofinoOrder'
 import {
+  formatDevPort,
+  switchHardwareLabel,
+  switchModelLabel,
+} from '../lib/switchModel'
+import {
   createUsageColorMap,
   FACEPLATE_COMMENT_COLORS,
 } from '../lib/usageColors'
@@ -277,7 +282,7 @@ export function TofinoPortsPage() {
       }
       return [
         port.fp_port,
-        String(port.dev_port),
+        formatDevPort(port.dev_port),
         port.pipe,
         port.cable_label,
         port.peer_label,
@@ -371,7 +376,7 @@ export function TofinoPortsPage() {
         className="inline-flex items-center gap-2 text-sm font-black text-berry-700 hover:text-primary dark:text-rose-100 dark:hover:text-blush"
       >
         <ArrowLeft className="size-4" aria-hidden="true" />
-        Tofinos
+        Switches
       </Link>
 
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -380,10 +385,13 @@ export function TofinoPortsPage() {
             <Cpu className="size-6 text-primary dark:text-blush" aria-hidden="true" />
             {tofino.name}
             <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-black text-primary dark:bg-blush/15 dark:text-blush">
-              Tofino {tofino.version}
+              {switchModelLabel(tofino)}
             </span>
           </h2>
           <p className="mt-1 text-sm font-bold text-berry-700/70 dark:text-rose-100/70">
+            {switchHardwareLabel(tofino)
+              ? `${switchHardwareLabel(tofino)} — `
+              : ''}
             {ports.length} ports documented, {connectedCount} connected
             {tofino.notes ? ` — ${tofino.notes}` : ''}
           </p>
@@ -427,6 +435,7 @@ export function TofinoPortsPage() {
       {ports.length > 0 ? (
         <TofinoFaceplate
           tofinoName={tofino.name}
+          chip={tofino.chip}
           ports={ports}
           visiblePortIds={visiblePortIds}
           commentColors={commentColors}
@@ -495,7 +504,7 @@ export function TofinoPortsPage() {
                       {port.fp_port}
                     </td>
                     <td className="px-3 py-2 font-mono text-berry-700/70 dark:text-rose-100/70">
-                      {port.dev_port}
+                      {formatDevPort(port.dev_port)}
                     </td>
                     <td className="px-3 py-2 font-mono text-berry-700/70 dark:text-rose-100/70">
                       {port.pipe || '—'}
