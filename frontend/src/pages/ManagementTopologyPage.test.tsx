@@ -140,7 +140,7 @@ const ports = [
   }),
 ]
 
-function mockApi() {
+function mockApi(inventory = ports) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
     const url = String(input)
     const body = url.includes('/api/v1/config')
@@ -157,7 +157,7 @@ function mockApi() {
           topology_central_node: 'Ortef',
         }
       : url.includes('/management-switch-ports')
-      ? { ports }
+      ? { ports: inventory }
       : url.includes('/management-switches')
         ? { switches }
         : url.includes('/servers')
@@ -215,6 +215,50 @@ afterEach(() => {
 })
 
 describe('ManagementTopologyPage', () => {
+  it('combines VLANs and IPMI, removes individual filters and clears the set', async () => {
+    const user = userEvent.setup()
+    const vlan = (id: number, tagged = false) => ({
+      vlan_id: id, vlan_db_id: String(id), name: '', purpose: '', tagged,
+    })
+    mockApi(ports.map((port) => {
+      if (port.id === 'p-host') return { ...port, comment: 'IPMI' }
+      if (port.id === 'p-ortef') return { ...port, vlans: [vlan(10), vlan(20, true)] }
+      if (port.id === 'p-tofino') return { ...port, vlans: [vlan(30)] }
+      return port
+    }))
+    renderPage()
+
+    const ipmi = await screen.findByRole('button', { name: 'IPMI' })
+    const storage = screen.getByRole('button', { name: '20' })
+    const other = screen.getByRole('button', { name: '30' })
+    const node = (id: string) => document.querySelector(`[data-topology-node-id="${id}"]`)
+    const collapsed = { width: '88px' }
+    await user.click(storage)
+    expect(node('server:srv-ortef')).not.toHaveStyle(collapsed)
+    expect(node('server:srv-chucky')).toHaveStyle(collapsed)
+    await user.keyboard('{Shift>}')
+    await user.click(ipmi)
+    expect(node('server:srv-chucky')).not.toHaveStyle(collapsed)
+    expect(node('tofino:tof-carrie')).toHaveStyle(collapsed)
+    await user.click(other)
+    expect(node('tofino:tof-carrie')).not.toHaveStyle(collapsed)
+    expect(storage).toHaveAttribute('aria-pressed', 'true')
+    expect(ipmi).toHaveAttribute('aria-pressed', 'true')
+    expect(other).toHaveAttribute('aria-pressed', 'true')
+    expect(document.querySelector('[data-connection-id="nic:p-ortef"] path[stroke]'))
+      .toHaveAttribute('stroke-dasharray', '7 5')
+
+    await user.click(ipmi)
+    await user.keyboard('{/Shift}')
+    expect(node('server:srv-chucky')).toHaveStyle(collapsed)
+    expect(node('server:srv-ortef')).not.toHaveStyle(collapsed)
+    expect(node('tofino:tof-carrie')).not.toHaveStyle(collapsed)
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(node('server:srv-chucky')).not.toHaveStyle(collapsed)
+    expect(storage).toHaveAttribute('aria-pressed', 'false')
+    expect(other).toHaveAttribute('aria-pressed', 'false')
+  })
+
   it('places the central gateway between the uplinks and the switches', async () => {
     mockApi()
     renderPage()

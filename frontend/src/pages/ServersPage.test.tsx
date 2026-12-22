@@ -69,11 +69,11 @@ const servers: ServerWithNics[] = ['Pennywise', 'Chucky'].map(
   },
 )
 
-function mockApi(isAdmin = false) {
+function mockApi(isAdmin = false, inventory = servers) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
     const url = String(input)
     const body = url.includes('/servers')
-      ? { servers }
+      ? { servers: inventory }
       : {
           user: {
             id: 'user-1',
@@ -140,6 +140,37 @@ describe('ServersPage', () => {
     expect(
       screen.getByRole('button', { name: /Chucky NIC chucky-nic/ }),
     ).toHaveAttribute('data-comment-highlighted', 'true')
+  })
+
+  it('combines NIC comments across servers and resets them on visibility changes', async () => {
+    const user = userEvent.setup()
+    mockApi(false, [
+      servers[0],
+      { ...servers[1], nics: [nic('other', 'chucky', 'Test traffic')] },
+    ])
+    renderPage()
+
+    const fabric = await screen.findByRole('button', {
+      name: 'Comment group: Fabric uplink',
+    })
+    const traffic = screen.getByRole('button', {
+      name: 'Comment group: Test traffic',
+    })
+    await user.click(fabric)
+    await user.keyboard('{Shift>}')
+    await user.click(traffic)
+    await user.keyboard('{/Shift}')
+    await user.unhover(traffic)
+    const first = screen.getByRole('button', { name: /Pennywise NIC pennywise-nic/ })
+    const second = screen.getByRole('button', { name: /Chucky NIC chucky-nic/ })
+    expect(first).toHaveAttribute('data-comment-highlighted', 'true')
+    expect(second).toHaveAttribute('data-comment-highlighted', 'true')
+
+    await user.click(screen.getByRole('checkbox', { name: 'Show management NICs' }))
+    expect(first).not.toHaveAttribute('data-comment-highlighted')
+    expect(second).not.toHaveAttribute('data-comment-highlighted')
+    expect(fabric).toHaveAttribute('aria-pressed', 'false')
+    expect(traffic).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('narrows the overview and tables to free NICs', async () => {

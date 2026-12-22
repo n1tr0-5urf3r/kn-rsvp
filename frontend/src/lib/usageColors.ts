@@ -55,16 +55,19 @@ export function usageName(key: string): string {
   return key === UNLABELLED_USAGE ? 'Unlabelled' : key
 }
 
-export function createUsageColorMap(
-  usages: Iterable<string>,
-  palette: readonly string[] = USAGE_COLORS,
-): Map<string, string> {
-  const keys = [...new Set([...usages].map(usageKey))].sort((left, right) =>
+export function sortedUsageKeys(usages: Iterable<string>): string[] {
+  return [...new Set([...usages].map(usageKey))].sort((left, right) =>
     usageName(left).localeCompare(usageName(right), undefined, {
       sensitivity: 'base',
     }),
   )
+}
 
+export function createUsageColorMap(
+  usages: Iterable<string>,
+  palette: readonly string[] = USAGE_COLORS,
+): Map<string, string> {
+  const keys = sortedUsageKeys(usages)
   let colorIndex = 0
   return new Map(
     keys.map((key) => {

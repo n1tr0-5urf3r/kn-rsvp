@@ -127,7 +127,7 @@ describe('ServerNicMap', () => {
       <ServerNicMap
         server={{ ...server, nics: documentedNics }}
         nics={documentedNics}
-        activeCommentKey="Fabric uplink"
+        activeCommentKeys={new Set(['Fabric uplink'])}
       />,
     )
 

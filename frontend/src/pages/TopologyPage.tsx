@@ -31,6 +31,7 @@ import {
   usageKey,
   usageName,
 } from '../lib/usageColors'
+import { useGroupSelection } from '../lib/useGroupSelection'
 import { formatDevPort, switchModelLabel } from '../lib/switchModel'
 
 type Endpoint = {
@@ -502,7 +503,8 @@ export function TopologyPage() {
   const servers = useMemo(() => serversData?.servers ?? [], [serversData])
   const ports = useMemo(() => portsData?.ports ?? [], [portsData])
   const topology = useMemo(() => buildTopology(ports, servers), [ports, servers])
-  const [usageFilter, setUsageFilter] = useState('all')
+  const usageSelection = useGroupSelection()
+  const selectedUsages = usageSelection.selectedKeys
   const [kindFilter, setKindFilter] = useState<
     'all' | 'tofino' | 'server' | 'external'
   >('all')
@@ -518,29 +520,29 @@ export function TopologyPage() {
   }
 
   const connections = topology.bundles.flatMap((bundle) => bundle.connections)
-  const usageKeys = [
-    ...new Set([
-      ...connections.map((connection) => usageKey(connection.usage)),
-      ...topology.external.map((connection) => usageKey(connection.usage)),
-    ]),
-  ].sort((left, right) =>
-    usageName(left).localeCompare(usageName(right), undefined, {
-      sensitivity: 'base',
-    }),
-  )
-  const usageColors = createUsageColorMap(usageKeys)
+  const usageColors = createUsageColorMap([
+    ...connections.map((connection) => connection.usage),
+    ...topology.external.map((connection) => connection.usage),
+  ])
+  const usageKeys = [...usageColors.keys()]
+  // Use option indices so literal comments like "all" remain selectable.
+  const usageOption = selectedUsages.size === 0
+    ? 'all'
+    : selectedUsages.size > 1
+      ? 'multiple'
+      : usageKeys.findIndex((key) => selectedUsages.has(key))
+  const matchesUsage = (usage: string) =>
+    selectedUsages.size === 0 || selectedUsages.has(usageKey(usage))
   const colorForUsage = (usage: string) =>
     usageColor(usageColors, usage)
   const filteredConnections = connections.filter(
     (connection) =>
-      (usageFilter === 'all' ||
-        usageKey(connection.usage) === usageFilter) &&
+      matchesUsage(connection.usage) &&
       (kindFilter === 'all' || connection.kind === kindFilter),
   )
   const filteredExternal = topology.external.filter(
     (connection) =>
-      (usageFilter === 'all' ||
-        usageKey(connection.usage) === usageFilter) &&
+      matchesUsage(connection.usage) &&
       (kindFilter === 'all' || kindFilter === 'external'),
   )
   const selectedNodeConnectionIds = new Set(
@@ -608,7 +610,7 @@ export function TopologyPage() {
     }
     return null
   }
-  const isFiltered = usageFilter !== 'all' || kindFilter !== 'all'
+  const isFiltered = selectedUsages.size > 0 || kindFilter !== 'all'
   const filteredConnectionByEndpoint = new Map<string, TopologyConnection>()
   for (const connection of filteredConnections) {
     filteredConnectionByEndpoint.set(connection.fromEndpointId, connection)
@@ -757,15 +759,21 @@ export function TopologyPage() {
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:max-w-2xl">
             <FieldLabel label="Usage">
               <Select
-                value={usageFilter}
+                value={usageOption}
                 onChange={(event) => {
-                  setUsageFilter(event.target.value)
+                  const value = event.target.value
+                  usageSelection.selectOnly(value === 'all' ? null : usageKeys[Number(value)])
                   clearSelection()
                 }}
               >
+                {selectedUsages.size > 1 && (
+                  <option value="multiple" disabled>
+                    {selectedUsages.size} groups selected
+                  </option>
+                )}
                 <option value="all">All usage groups</option>
-                {usageKeys.map((key) => (
-                  <option key={key} value={key}>
+                {usageKeys.map((key, index) => (
+                  <option key={key} value={index}>
                     {usageName(key)}
                   </option>
                 ))}
@@ -795,32 +803,28 @@ export function TopologyPage() {
             </FieldLabel>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs font-black">
+          <div className="mt-4 flex select-none flex-wrap items-center gap-2 text-xs font-black">
             <span className="mr-1 opacity-60">Usage groups:</span>
             {usageKeys.map((key) => (
               <button
                 key={key}
                 type="button"
-                onClick={() =>
-                  {
-                    setUsageFilter((current) =>
-                      current === key ? 'all' : key,
-                    )
-                    clearSelection()
-                  }
-                }
+                onClick={(event) => {
+                  usageSelection.toggle(key, event.shiftKey)
+                  clearSelection()
+                }}
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition hover:bg-white/70 dark:hover:bg-white/10 ${
-                  usageFilter === key
+                  selectedUsages.has(key)
                     ? 'bg-white shadow-soft dark:bg-berry-950'
                     : 'border-transparent'
                 }`}
                 style={{
                   borderColor:
-                    usageFilter === key
+                    selectedUsages.has(key)
                       ? usageColors.get(key)
                       : 'transparent',
                 }}
-                aria-pressed={usageFilter === key}
+                aria-pressed={selectedUsages.has(key)}
               >
                 <span
                   className="size-2 rounded-full"
@@ -829,6 +833,9 @@ export function TopologyPage() {
                 {usageName(key)}
               </button>
             ))}
+            {usageKeys.length > 1 && (
+              <span className="font-bold opacity-70">Shift-click to add or remove groups</span>
+            )}
           </div>
 
           <div className="mt-3 flex flex-wrap gap-4 text-xs font-black opacity-65">

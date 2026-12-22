@@ -36,6 +36,7 @@ import {
   endpointRailCenter,
 } from '../lib/managementTopologyLayout'
 import { createUsageColorMap } from '../lib/usageColors'
+import { useGroupSelection } from '../lib/useGroupSelection'
 import { useBranding } from '../lib/branding'
 
 type Endpoint = {
@@ -111,10 +112,7 @@ function TracePacket({
   )
 }
 
-type ActiveFilter =
-  | { type: 'vlan'; key: string; label: string }
-  | { type: 'ipmi' }
-  | null
+const IPMI_FILTER = 'ipmi'
 
 type NodeEmphasis =
   | 'match'
@@ -183,37 +181,34 @@ function isDualRail(node: MgmtNode): boolean {
 
 function connectionMatchesFilter(
   connection: MgmtConnection,
-  filter: ActiveFilter,
+  filters: ReadonlySet<string>,
 ): boolean {
-  if (!filter) {
-    return true
-  }
-  if (filter.type === 'ipmi') {
-    return connection.isIpmi
-  }
-  return connection.vlans.some((vlan) => vlan.key === filter.key)
+  return filters.size === 0 ||
+    (filters.has(IPMI_FILTER) && connection.isIpmi) ||
+    connection.vlans.some((vlan) => filters.has(vlan.key))
 }
 
-/** The VLAN membership driving a connection's line style: the actively
- * filtered one when it applies to this port, else the port's primary VLAN. */
-function activeMembership(connection: MgmtConnection, filter: ActiveFilter) {
-  if (filter?.type === 'vlan') {
-    return connection.vlans.find((vlan) => vlan.key === filter.key) ?? connection.primaryVlan
+// A trunk still has one line. Prefer its primary VLAN when selected,
+// otherwise show the first matching membership.
+function activeMembership(connection: MgmtConnection, filters: ReadonlySet<string>) {
+  const primary = connection.primaryVlan
+  if (primary && filters.has(primary.key)) {
+    return primary
   }
-  return connection.primaryVlan
+  return connection.vlans.find((vlan) => filters.has(vlan.key)) ?? primary
 }
 
 function connectionColor(
   connection: MgmtConnection,
-  filter: ActiveFilter,
+  filters: ReadonlySet<string>,
   colors: ReadonlyMap<string, string>,
 ): string {
-  const membership = activeMembership(connection, filter)
+  const membership = activeMembership(connection, filters)
   return (membership && colors.get(membership.key)) || '#8b8792'
 }
 
-function connectionDashed(connection: MgmtConnection, filter: ActiveFilter): boolean {
-  return activeMembership(connection, filter)?.tagged ?? false
+function connectionDashed(connection: MgmtConnection, filters: ReadonlySet<string>): boolean {
+  return activeMembership(connection, filters)?.tagged ?? false
 }
 
 function connectionEdge(
@@ -269,7 +264,7 @@ function buildEndpoints(
   nodeId: string,
   connections: readonly MgmtConnection[],
   colors: ReadonlyMap<string, string>,
-  filter: ActiveFilter,
+  filters: ReadonlySet<string>,
   rowIndexByNodeId: ReadonlyMap<string, number>,
   emphasizedConnectionIds: ReadonlySet<string> | null,
 ): Endpoint[] {
@@ -310,9 +305,9 @@ function buildEndpoints(
           tagged: vlan.tagged,
           color: colors.get(vlan.key) ?? '#8b8792',
         })),
-      color: connectionColor(connection, filter, colors),
+      color: connectionColor(connection, filters, colors),
       dimmed:
-        (filter !== null && !connectionMatchesFilter(connection, filter)) ||
+        !connectionMatchesFilter(connection, filters) ||
         (emphasizedConnectionIds !== null &&
           !emphasizedConnectionIds.has(connection.id)),
       edge: connectionEdge(connection, nodeId, rowIndexByNodeId),
@@ -325,7 +320,7 @@ function buildNodeSpec(
   node: MgmtNode,
   connections: readonly MgmtConnection[],
   colors: ReadonlyMap<string, string>,
-  filter: ActiveFilter,
+  filters: ReadonlySet<string>,
   touched: boolean,
   collapsed: boolean,
   rowIndexByNodeId: ReadonlyMap<string, number>,
@@ -347,7 +342,7 @@ function buildNodeSpec(
     node.id,
     connections,
     colors,
-    filter,
+    filters,
     rowIndexByNodeId,
     emphasizedConnectionIds,
   )
@@ -692,7 +687,10 @@ export function ManagementTopologyPage() {
   const ports = useManagementPorts()
   const servers = useServers()
   const tofinos = useTofinos()
-  const [activeFilter, setActiveFilter] = useState<ActiveFilter>(null)
+  const filterSelection = useGroupSelection()
+  const activeFilters = filterSelection.selectedKeys
+  const isFiltered = activeFilters.size > 0
+  const ipmiSelected = activeFilters.has(IPMI_FILTER)
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null)
   const [activeConnectionId, setActiveConnectionId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -884,7 +882,7 @@ export function ManagementTopologyPage() {
     })
     return () => window.cancelAnimationFrame(frame)
   }, [
-    activeFilter,
+    activeFilters,
     connections,
     scrollFocusNodeId,
     searchQuery,
@@ -897,9 +895,9 @@ export function ManagementTopologyPage() {
   }
 
   const touchedNodeIds = new Set<string>()
-  if (activeFilter) {
+  if (isFiltered) {
     for (const connection of connections) {
-      if (connectionMatchesFilter(connection, activeFilter)) {
+      if (connectionMatchesFilter(connection, activeFilters)) {
         touchedNodeIds.add(connection.fromNodeId)
         touchedNodeIds.add(connection.toNodeId)
       }
@@ -983,7 +981,7 @@ export function ManagementTopologyPage() {
   // When a filter is active, nodes it touches lay out compactly on the left;
   // untouched nodes collapse and move to the right, out of the way.
   const orderRow = (row: MgmtNode[]): MgmtNode[] => {
-    if (!activeFilter) {
+    if (!isFiltered) {
       return row
     }
     return [...row].sort(
@@ -1022,7 +1020,7 @@ export function ManagementTopologyPage() {
     ...row,
     specs: row.nodes.map((node) => {
       const collapsedByFilter =
-        Boolean(activeFilter) && !touchedNodeIds.has(node.id)
+        isFiltered && !touchedNodeIds.has(node.id)
       const collapsedBySelection =
         (Boolean(selectedNodeId) || Boolean(selectedConnectionId)) &&
         node.kind !== 'switch' &&
@@ -1040,7 +1038,7 @@ export function ManagementTopologyPage() {
         node,
         connections,
         colors,
-        activeFilter,
+        activeFilters,
         !collapsedByFilter &&
           !collapsedBySelection &&
           !collapsedBySearch &&
@@ -1296,10 +1294,10 @@ export function ManagementTopologyPage() {
             </div>
 
             {vlanLegend.length > 0 || hasIpmi ? (
-              <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-black">
+              <div className="mt-4 flex select-none flex-wrap items-center gap-x-3 gap-y-1 text-xs font-black">
                 <span className="opacity-60">Filter:</span>
                 {vlanLegend.map(({ key, label }) => {
-                  const isActive = activeFilter?.type === 'vlan' && activeFilter.key === key
+                  const isActive = activeFilters.has(key)
                   return (
                     <button
                       key={key}
@@ -1309,17 +1307,11 @@ export function ManagementTopologyPage() {
                         isActive
                           ? 'bg-berry-900 text-white shadow-soft ring-2 ring-white/40 dark:bg-white dark:text-berry-950'
                           : 'hover:bg-berry-100 dark:hover:bg-white/10',
-                        activeFilter && !isActive && 'opacity-40',
+                        isFiltered && !isActive && 'opacity-40',
                       )}
                       style={{ borderColor: isActive ? colors.get(key) : undefined }}
                       aria-pressed={isActive}
-                      onClick={() =>
-                        setActiveFilter((current) =>
-                          current?.type === 'vlan' && current.key === key
-                            ? null
-                            : { type: 'vlan', key, label },
-                        )
-                      }
+                      onClick={(event) => filterSelection.toggle(key, event.shiftKey)}
                     >
                       <span className="size-2.5 rounded-full" style={{ backgroundColor: colors.get(key) }} />
                       {label}
@@ -1331,25 +1323,26 @@ export function ManagementTopologyPage() {
                     type="button"
                     className={cn(
                       'inline-flex items-center gap-1.5 rounded-full border-2 border-transparent px-2.5 py-1 transition',
-                      activeFilter?.type === 'ipmi'
+                      ipmiSelected
                         ? 'bg-berry-900 text-white shadow-soft ring-2 ring-white/40 dark:bg-white dark:text-berry-950'
                         : 'hover:bg-berry-100 dark:hover:bg-white/10',
-                      activeFilter && activeFilter.type !== 'ipmi' && 'opacity-40',
+                      isFiltered && !ipmiSelected && 'opacity-40',
                     )}
-                    aria-pressed={activeFilter?.type === 'ipmi'}
-                    onClick={() =>
-                      setActiveFilter((current) => (current?.type === 'ipmi' ? null : { type: 'ipmi' }))
-                    }
+                    aria-pressed={ipmiSelected}
+                    onClick={(event) => filterSelection.toggle(IPMI_FILTER, event.shiftKey)}
                   >
                     <Radio className="size-3" aria-hidden="true" />
                     IPMI
                   </button>
                 ) : null}
-                {activeFilter ? (
+                {vlanLegend.length + Number(hasIpmi) > 1 && (
+                  <span className="font-bold opacity-70">Shift-click to add or remove groups</span>
+                )}
+                {isFiltered ? (
                   <button
                     type="button"
                     className="rounded-full px-2 py-1 underline opacity-70 hover:opacity-100"
-                    onClick={() => setActiveFilter(null)}
+                    onClick={() => filterSelection.selectOnly(null)}
                   >
                     Clear
                   </button>
@@ -1420,9 +1413,9 @@ export function ManagementTopologyPage() {
                   if (!from || !to) {
                     return null
                   }
-                  const color = connectionColor(connection, activeFilter, colors)
-                  const dashed = connectionDashed(connection, activeFilter)
-                  const dimmed = !connectionMatchesFilter(connection, activeFilter)
+                  const color = connectionColor(connection, activeFilters, colors)
+                  const dashed = connectionDashed(connection, activeFilters)
+                  const dimmed = !connectionMatchesFilter(connection, activeFilters)
                   const persistentHighlight =
                     emphasizedConnectionIds?.has(connection.id) ?? false
                   const hoverHighlight =

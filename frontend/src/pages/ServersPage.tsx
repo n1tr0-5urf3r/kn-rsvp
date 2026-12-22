@@ -16,7 +16,7 @@ import {
 import type { NicView, ServerWithNics } from '../api/client'
 import { claimOwner } from '../lib/claims'
 import { describeHardware } from '../lib/format'
-import { cn } from '../lib/cn'
+import { CommentLegend } from '../components/GroupLegend'
 import { Card, Skeleton } from '../components/Card'
 import { Button } from '../components/Button'
 import {
@@ -36,9 +36,8 @@ import { useToast } from '../lib/toast'
 import {
   createUsageColorMap,
   FACEPLATE_COMMENT_COLORS,
-  usageKey,
-  usageName,
 } from '../lib/usageColors'
+import { useGroupSelection } from '../lib/useGroupSelection'
 
 function confirmFree(nic: NicView): boolean {
   const peer =
@@ -400,8 +399,7 @@ export function ServersPage() {
   const [addNicTo, setAddNicTo] = useState<ServerWithNics | null>(null)
   const [showManagement, setShowManagement] = useState(false)
   const [onlyFree, setOnlyFree] = useState(false)
-  const [hoveredComment, setHoveredComment] = useState<string | null>(null)
-  const [selectedComment, setSelectedComment] = useState<string | null>(null)
+  const commentSelection = useGroupSelection()
   const isAdmin = me?.user?.is_admin ?? false
   const servers = data?.servers ?? []
   const allNics = servers.flatMap((server) => server.nics)
@@ -411,18 +409,9 @@ export function ServersPage() {
     allNics.map((nic) => nic.claim?.comment ?? ''),
     FACEPLATE_COMMENT_COLORS,
   )
-  const commentKeys = [
-    ...new Set(
-      servers.flatMap((server) =>
-        visibleNics(server).map((nic) => usageKey(nic.claim?.comment ?? '')),
-      ),
-    ),
-  ].sort((left, right) =>
-    usageName(left).localeCompare(usageName(right), undefined, {
-      sensitivity: 'base',
-    }),
+  const visibleComments = servers.flatMap((server) =>
+    visibleNics(server).map((nic) => nic.claim?.comment ?? ''),
   )
-  const activeCommentKey = hoveredComment ?? selectedComment
 
   const free = async (nic: NicView) => {
     if (!confirmFree(nic)) {
@@ -449,8 +438,7 @@ export function ServersPage() {
               checked={onlyFree}
               onChange={(event) => {
                 setOnlyFree(event.target.checked)
-                setHoveredComment(null)
-                setSelectedComment(null)
+                commentSelection.selectOnly(null)
               }}
               className="size-4 accent-primary"
             />
@@ -462,8 +450,7 @@ export function ServersPage() {
               checked={showManagement}
               onChange={(event) => {
                 setShowManagement(event.target.checked)
-                setHoveredComment(null)
-                setSelectedComment(null)
+                commentSelection.selectOnly(null)
               }}
               className="size-4 accent-primary"
             />
@@ -501,53 +488,11 @@ export function ServersPage() {
                   {isAdmin ? '; click a function to configure it' : ''}.
                 </p>
               </div>
-              {commentKeys.length > 0 ? (
-                <div className="flex max-w-3xl flex-wrap justify-end gap-x-4 gap-y-1 text-xs font-black">
-                  <span className="self-center opacity-60">Comment:</span>
-                  {commentKeys.map((key) => {
-                    const isActive = activeCommentKey === key
-                    const isSelected = selectedComment === key
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        className={cn(
-                          'inline-flex items-center gap-1.5 rounded-full border-2 border-transparent px-2.5 py-1 transition',
-                          isActive &&
-                            'bg-white text-berry-950 shadow-soft ring-2 ring-white/60',
-                          activeCommentKey &&
-                            !isActive &&
-                            'opacity-35 grayscale',
-                          !isActive && 'hover:bg-white/10',
-                        )}
-                        style={{
-                          borderColor: isActive
-                            ? commentColors.get(key)
-                            : undefined,
-                        }}
-                        aria-label={`Comment group: ${usageName(key)}`}
-                        aria-pressed={isSelected}
-                        onMouseEnter={() => setHoveredComment(key)}
-                        onMouseLeave={() => setHoveredComment(null)}
-                        onFocus={() => setHoveredComment(key)}
-                        onBlur={() => setHoveredComment(null)}
-                        onClick={() => {
-                          setHoveredComment(null)
-                          setSelectedComment((current) =>
-                            current === key ? null : key,
-                          )
-                        }}
-                      >
-                        <span
-                          className="size-2.5 rounded-full"
-                          style={{ backgroundColor: commentColors.get(key) }}
-                        />
-                        {usageName(key)}
-                      </button>
-                    )
-                  })}
-                </div>
-              ) : null}
+              <CommentLegend
+                comments={visibleComments}
+                colors={commentColors}
+                selection={commentSelection}
+              />
             </div>
 
             <div className="mt-5 space-y-6">
@@ -578,7 +523,7 @@ export function ServersPage() {
                         server={server}
                         nics={nics}
                         commentColors={commentColors}
-                        activeCommentKey={activeCommentKey}
+                        activeCommentKeys={commentSelection.activeKeys}
                         onNicClick={isAdmin ? setConfigureNic : undefined}
                       />
                     ) : (

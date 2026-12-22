@@ -83,6 +83,38 @@ describe('TofinoFaceplate', () => {
     expect(cage(4)).toHaveStyle({ gridColumn: '2', gridRow: '2' })
   })
 
+  it('combines comments on a standalone panel and narrows them with a plain click', async () => {
+    const user = userEvent.setup()
+    render(
+      <TofinoFaceplate
+        tofinoName="Carrie"
+        ports={[
+          port('1/0', { comment: 'Fabric' }),
+          port('2/0'),
+          port('3/0', { comment: 'Storage' }),
+        ]}
+      />,
+    )
+    const fabric = screen.getByRole('button', { name: 'Comment group: Fabric' })
+    const unlabelled = screen.getByRole('button', { name: 'Comment group: Unlabelled' })
+    const cage = (number: number) =>
+      screen.getByRole('button', { name: `Carrie port ${number}/0: not connected` })
+
+    await user.click(fabric)
+    await user.keyboard('{Shift>}')
+    await user.click(unlabelled)
+    await user.keyboard('{/Shift}')
+    await user.unhover(unlabelled)
+    expect(cage(1)).toHaveAttribute('data-comment-highlighted', 'true')
+    expect(cage(2)).toHaveAttribute('data-comment-highlighted', 'true')
+    expect(cage(3)).toHaveAttribute('data-comment-highlighted', 'false')
+
+    await user.click(fabric)
+    expect(cage(1)).toHaveAttribute('data-comment-highlighted', 'true')
+    expect(cage(2)).toHaveAttribute('data-comment-highlighted', 'false')
+    expect(unlabelled).toHaveAttribute('aria-pressed', 'false')
+  })
+
   it('supports filtered highlighting and admin click-to-edit', async () => {
     const user = userEvent.setup()
     const onPortClick = vi.fn()

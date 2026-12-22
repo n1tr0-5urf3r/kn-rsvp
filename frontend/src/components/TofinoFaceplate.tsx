@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { SwitchChip, TofinoPort } from '../api/types'
 import { formatSpeed } from '../lib/format'
 import { cn } from '../lib/cn'
@@ -10,7 +9,9 @@ import {
   usageKey,
   usageName,
 } from '../lib/usageColors'
+import { useGroupSelection, type GroupSelection } from '../lib/useGroupSelection'
 import { Card } from './Card'
+import { CommentLegend } from './GroupLegend'
 import { Tooltip } from './Tooltip'
 
 function parseFpPort(fpPort: string): { number: number; lane: number } | null {
@@ -105,7 +106,7 @@ function PortCage({
   lanes = [],
   highlighted,
   commentColors,
-  activeCommentKey,
+  activeCommentKeys,
   onPortClick,
 }: {
   port?: TofinoPort
@@ -117,7 +118,7 @@ function PortCage({
   lanes?: number[]
   highlighted: boolean
   commentColors: ReadonlyMap<string, string>
-  activeCommentKey: string | null
+  activeCommentKeys: ReadonlySet<string>
   onPortClick?: (port: TofinoPort) => void
 }) {
   const isOsfp = variant === 'osfp'
@@ -127,7 +128,7 @@ function PortCage({
         className={cn(
           'flex items-center justify-center rounded-md border border-dashed border-white/15 bg-black/60 font-mono font-black text-white/25 transition',
           isOsfp ? 'min-h-16 text-sm' : 'min-h-9 text-[0.65rem]',
-          activeCommentKey && 'opacity-20',
+          activeCommentKeys.size > 0 && 'opacity-20',
         )}
         title={`Port ${number}/0 is not documented`}
       >
@@ -138,10 +139,8 @@ function PortCage({
 
   const commentKey = usageKey(port.comment)
   const color = usageColor(commentColors, port.comment)
-  const isActiveGroup =
-    activeCommentKey !== null && commentKey === activeCommentKey
-  const isOutsideActiveGroup =
-    activeCommentKey !== null && commentKey !== activeCommentKey
+  const isActiveGroup = activeCommentKeys.has(commentKey)
+  const isOutsideActiveGroup = activeCommentKeys.size > 0 && !isActiveGroup
   return (
     <Tooltip
       content={<PortDetails port={port} />}
@@ -172,7 +171,7 @@ function PortCage({
         }}
         data-comment-group={commentKey}
         data-comment-highlighted={
-          activeCommentKey === null ? undefined : isActiveGroup
+          activeCommentKeys.size === 0 ? undefined : isActiveGroup
         }
         aria-label={`${port.tofino_name} port ${port.fp_port}: ${
           port.peer_label ? `connected to ${port.peer_label}` : 'not connected'
@@ -234,7 +233,7 @@ function PortCage({
 type CageProps = {
   highlightedIds?: ReadonlySet<string>
   commentColors: ReadonlyMap<string, string>
-  activeCommentKey: string | null
+  activeCommentKeys: ReadonlySet<string>
   onPortClick?: (port: TofinoPort) => void
 }
 
@@ -286,7 +285,7 @@ function TofinoPanel({
                     )}
                     highlighted={isHighlighted(port, cage.highlightedIds)}
                     commentColors={cage.commentColors}
-                    activeCommentKey={cage.activeCommentKey}
+                    activeCommentKeys={cage.activeCommentKeys}
                     onPortClick={cage.onPortClick}
                   />
                 </div>
@@ -371,7 +370,7 @@ function X2Panel({
                     )}
                     highlighted={isHighlighted(port, cage.highlightedIds)}
                     commentColors={cage.commentColors}
-                    activeCommentKey={cage.activeCommentKey}
+                    activeCommentKeys={cage.activeCommentKeys}
                     onPortClick={cage.onPortClick}
                   />
                 </div>
@@ -400,10 +399,7 @@ export function TofinoFaceplate({
   ports,
   visiblePortIds,
   commentColors: suppliedCommentColors,
-  activeCommentKey: suppliedActiveCommentKey,
-  selectedCommentKey: suppliedSelectedCommentKey,
-  onCommentHover,
-  onCommentSelect,
+  commentSelection: sharedSelection,
   onPortClick,
 }: {
   tofinoName: string
@@ -412,38 +408,17 @@ export function TofinoFaceplate({
   ports: TofinoPort[]
   visiblePortIds?: ReadonlySet<string>
   commentColors?: ReadonlyMap<string, string>
-  activeCommentKey?: string | null
-  selectedCommentKey?: string | null
-  onCommentHover?: (key: string | null) => void
-  onCommentSelect?: (key: string) => void
+  commentSelection?: GroupSelection
   onPortClick?: (port: TofinoPort) => void
 }) {
-  const [localHoveredComment, setLocalHoveredComment] = useState<string | null>(
-    null,
-  )
-  const [localSelectedComment, setLocalSelectedComment] = useState<
-    string | null
-  >(null)
-  const activeCommentKey =
-    suppliedActiveCommentKey === undefined
-      ? localHoveredComment ?? localSelectedComment
-      : suppliedActiveCommentKey
-  const selectedCommentKey =
-    suppliedSelectedCommentKey === undefined
-      ? localSelectedComment
-      : suppliedSelectedCommentKey
+  const localSelection = useGroupSelection()
+  const commentSelection = sharedSelection ?? localSelection
   const commentColors =
     suppliedCommentColors ??
     createUsageColorMap(
       ports.map((port) => port.comment),
       FACEPLATE_COMMENT_COLORS,
     )
-  const commentKeys = [...new Set(ports.map((port) => usageKey(port.comment)))].sort(
-    (left, right) =>
-      usageName(left).localeCompare(usageName(right), undefined, {
-        sensitivity: 'base',
-      }),
-  )
   const isX2 = chip === 'x2'
   const byNumber = new Map<number, TofinoPort>()
   const lanesByNumber = new Map<number, number[]>()
@@ -479,17 +454,8 @@ export function TofinoFaceplate({
   const cageProps: CageProps = {
     highlightedIds: visiblePortIds,
     commentColors,
-    activeCommentKey,
+    activeCommentKeys: commentSelection.activeKeys,
     onPortClick,
-  }
-  const hoverComment = (key: string | null) => {
-    setLocalHoveredComment(key)
-    onCommentHover?.(key)
-  }
-  const selectComment = (key: string) => {
-    setLocalHoveredComment(null)
-    setLocalSelectedComment((current) => (current === key ? null : key))
-    onCommentSelect?.(key)
   }
 
   return (
@@ -504,49 +470,11 @@ export function TofinoFaceplate({
             {onPortClick ? '; click to edit' : ''}.
           </p>
         </div>
-        {commentKeys.length > 0 ? (
-          <div className="flex max-w-3xl flex-wrap justify-end gap-x-4 gap-y-1 text-xs font-black">
-            <span className="opacity-60">Comment:</span>
-            {commentKeys.map((key) => {
-              const isActive = activeCommentKey === key
-              const isSelected = selectedCommentKey === key
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full border-2 border-transparent px-2.5 py-1 transition',
-                    isActive &&
-                      'bg-white text-berry-950 shadow-soft ring-2 ring-white/60',
-                    activeCommentKey &&
-                      !isActive &&
-                      'opacity-35 grayscale',
-                    !isActive && 'hover:bg-white/10',
-                  )}
-                  style={{
-                    borderColor: isActive
-                      ? commentColors.get(key)
-                      : undefined,
-                  }}
-                  data-comment-legend={key}
-                  aria-label={`Comment group: ${usageName(key)}`}
-                  aria-pressed={isSelected}
-                  onMouseEnter={() => hoverComment(key)}
-                  onMouseLeave={() => hoverComment(null)}
-                  onFocus={() => hoverComment(key)}
-                  onBlur={() => hoverComment(null)}
-                  onClick={() => selectComment(key)}
-                >
-                  <span
-                    className="size-2.5 rounded-full"
-                    style={{ backgroundColor: commentColors.get(key) }}
-                  />
-                  {usageName(key)}
-                </button>
-              )
-            })}
-          </div>
-        ) : null}
+        <CommentLegend
+          comments={ports.map((port) => port.comment)}
+          colors={commentColors}
+          selection={commentSelection}
+        />
       </div>
 
       <div

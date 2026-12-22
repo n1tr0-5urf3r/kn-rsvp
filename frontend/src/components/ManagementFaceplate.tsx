@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { ManagementPort } from '../api/types'
 import { formatSpeed } from '../lib/format'
 import { cn } from '../lib/cn'
@@ -11,8 +10,11 @@ import { faceplateGroupsFor } from '../lib/faceplateLayouts'
 import {
   portVlanKey,
   vlanDisplayLabel,
+  vlanFilterKey,
 } from '../lib/vlanColors'
+import { useGroupSelection, type GroupSelection } from '../lib/useGroupSelection'
 import { Card } from './Card'
+import { GroupLegend } from './GroupLegend'
 import { Tooltip } from './Tooltip'
 
 /** Tooltip edge alignment so cages near the board edges don't clip. */
@@ -166,7 +168,7 @@ function PortCage({
   color,
   vlanColors,
   highlighted,
-  activeVlanId,
+  activeVlanKeys,
   align,
   onPortClick,
 }: {
@@ -174,14 +176,14 @@ function PortCage({
   color: string
   vlanColors: ReadonlyMap<string, string>
   highlighted: boolean
-  activeVlanId: number | null
+  activeVlanKeys: ReadonlySet<string>
   align: 'start' | 'center' | 'end'
   onPortClick?: (port: ManagementPort) => void
 }) {
-  const isActiveVlan =
-    activeVlanId !== null &&
-    port.vlans.some((vlan) => vlan.vlan_id === activeVlanId)
-  const isOutsideActiveVlan = activeVlanId !== null && !isActiveVlan
+  const isActiveVlan = port.vlans.some((vlan) =>
+    activeVlanKeys.has(vlanFilterKey(vlan.vlan_id)),
+  )
+  const isOutsideActiveVlan = activeVlanKeys.size > 0 && !isActiveVlan
   // Ports with nothing plugged in read as faint/hollow so wired ports stand out.
   const connected = Boolean(port.peer_label)
   return (
@@ -238,6 +240,7 @@ export function ManagementFaceplate({
   model = '',
   ports,
   vlanColors,
+  vlanSelection: sharedSelection,
   visiblePortIds,
   onPortClick,
 }: {
@@ -246,12 +249,12 @@ export function ManagementFaceplate({
   ports: ManagementPort[]
   /** Shared overview palette; omit for a standalone switch-local palette. */
   vlanColors?: ReadonlyMap<string, string>
+  vlanSelection?: GroupSelection
   visiblePortIds?: ReadonlySet<string>
   onPortClick?: (port: ManagementPort) => void
 }) {
-  const [selectedVlanId, setSelectedVlanId] = useState<number | null>(null)
-  const [hoveredVlanId, setHoveredVlanId] = useState<number | null>(null)
-  const activeVlanId = selectedVlanId ?? hoveredVlanId
+  const localSelection = useGroupSelection()
+  const vlanSelection = sharedSelection ?? localSelection
   const ordered = ports
     .slice()
     .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name))
@@ -272,11 +275,12 @@ export function ManagementFaceplate({
     }
   }
   const vlanLegend = [...vlanNames.entries()]
+    .sort(([left], [right]) => left - right)
     .map(([vlanId, name]) => ({
-      vlanId,
+      key: vlanFilterKey(vlanId),
+      color: usageColor(colors, `VLAN ${vlanId}`),
       label: vlanDisplayLabel(vlanId, name),
     }))
-    .sort((a, b) => a.vlanId - b.vlanId)
   if (ordered.length === 0) {
     return null
   }
@@ -305,7 +309,7 @@ export function ManagementFaceplate({
         color={usageColor(colors, portVlanKey(port))}
         vlanColors={colors}
         highlighted={!visiblePortIds || visiblePortIds.has(port.id)}
-        activeVlanId={activeVlanId}
+        activeVlanKeys={vlanSelection.activeKeys}
         align={alignForColumn(columnIndex, columnCount)}
         onPortClick={onPortClick}
       />
@@ -322,46 +326,7 @@ export function ManagementFaceplate({
             access VLAN.
           </p>
         </div>
-        {vlanLegend.length > 0 ? (
-          <div className="flex max-w-3xl flex-wrap justify-end gap-x-4 gap-y-1 text-xs font-black">
-            <span className="opacity-60">VLAN:</span>
-            {vlanLegend.map(({ vlanId, label }) => {
-              const isSelected = selectedVlanId === vlanId
-              const isActive = activeVlanId === vlanId
-              const color = usageColor(colors, `VLAN ${vlanId}`)
-              return (
-                <button
-                  key={vlanId}
-                  type="button"
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full border-2 border-transparent px-2.5 py-1 transition',
-                    isActive &&
-                      'bg-white text-berry-950 shadow-soft ring-2 ring-white/60',
-                    activeVlanId !== null && !isActive && 'opacity-35 grayscale',
-                    !isActive && 'hover:bg-white/10',
-                  )}
-                  style={{ borderColor: isActive ? color : undefined }}
-                  aria-label={`VLAN filter: ${label}`}
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    setHoveredVlanId(null)
-                    setSelectedVlanId((current) =>
-                      current === vlanId ? null : vlanId,
-                    )
-                  }}
-                  onMouseEnter={() => setHoveredVlanId(vlanId)}
-                  onMouseLeave={() => setHoveredVlanId(null)}
-                >
-                  <span
-                    className="size-2.5 rounded-full"
-                    style={{ backgroundColor: color }}
-                  />
-                  {label}
-                </button>
-              )
-            })}
-          </div>
-        ) : null}
+        <GroupLegend kind="VLAN" groups={vlanLegend} selection={vlanSelection} />
       </div>
 
       <div

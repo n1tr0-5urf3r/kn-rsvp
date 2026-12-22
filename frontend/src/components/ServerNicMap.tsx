@@ -55,13 +55,13 @@ export function ServerNicMap({
   server,
   nics,
   commentColors: suppliedCommentColors,
-  activeCommentKey = null,
+  activeCommentKeys = new Set(),
   onNicClick,
 }: {
   server: ServerWithNics
   nics: NicView[]
   commentColors?: ReadonlyMap<string, string>
-  activeCommentKey?: string | null
+  activeCommentKeys?: ReadonlySet<string>
   onNicClick?: (nic: NicView) => void
 }) {
   const families = new Map<string, NicView[]>()
@@ -117,12 +117,8 @@ export function ServerNicMap({
                   const comment = nic.claim?.comment ?? ''
                   const commentKey = usageKey(comment)
                   const color = usageColor(commentColors, comment)
-                  const isActiveGroup =
-                    activeCommentKey !== null &&
-                    commentKey === activeCommentKey
-                  const isOutsideActiveGroup =
-                    activeCommentKey !== null &&
-                    commentKey !== activeCommentKey
+                  const isActiveGroup = activeCommentKeys.has(commentKey)
+                  const isOutsideActiveGroup = activeCommentKeys.size > 0 && !isActiveGroup
                   return (
                     <Tooltip
                       key={nic.id}
@@ -148,7 +144,7 @@ export function ServerNicMap({
                         }}
                         data-comment-group={commentKey}
                         data-comment-highlighted={
-                          activeCommentKey === null ? undefined : isActiveGroup
+                          activeCommentKeys.size === 0 ? undefined : isActiveGroup
                         }
                         aria-label={`${server.name} NIC ${nic.name}, PCI function ${pciFunction(
                           nic.pci_address,

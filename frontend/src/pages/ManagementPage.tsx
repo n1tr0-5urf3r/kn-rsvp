@@ -15,6 +15,7 @@ import { EditManagementPortModal } from '../components/EditManagementPortModal'
 import { ManagementFaceplate } from '../components/ManagementFaceplate'
 import { Modal } from '../components/Modal'
 import { FieldLabel, TextInput } from '../components/Select'
+import { useGroupSelection } from '../lib/useGroupSelection'
 import { useToast } from '../lib/toast'
 import { portVlanKey } from '../lib/vlanColors'
 import {
@@ -190,6 +191,7 @@ export function ManagementPage() {
     }
   }
 
+  const vlanSelection = useGroupSelection()
   const allPorts = ports.data?.ports ?? []
   const overviewVlanColors = createUsageColorMap(
     allPorts.flatMap((port) => [
@@ -282,6 +284,7 @@ export function ManagementPage() {
                     model={sw.model}
                     ports={switchPorts}
                     vlanColors={overviewVlanColors}
+                    vlanSelection={vlanSelection}
                     onPortClick={setEditPort}
                   />
                 </>

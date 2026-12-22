@@ -146,6 +146,21 @@ describe('ManagementFaceplate', () => {
     expect(untaggedPort).not.toHaveClass('opacity-20')
     expect(unrelatedPort).toHaveClass('opacity-20')
 
+    const vlan30 = screen.getByRole('button', { name: 'VLAN filter: 30' })
+    await user.keyboard('{Shift>}')
+    await user.click(vlan30)
+    await user.unhover(vlan30)
+    expect(vlan20).toHaveAttribute('aria-pressed', 'true')
+    expect(vlan30).toHaveAttribute('aria-pressed', 'true')
+    expect(taggedPort).not.toHaveClass('opacity-20')
+    expect(untaggedPort).not.toHaveClass('opacity-20')
+    expect(unrelatedPort).not.toHaveClass('opacity-20')
+
+    await user.click(vlan30)
+    await user.keyboard('{/Shift}')
+    expect(unrelatedPort).toHaveClass('opacity-20')
+    expect(taggedPort).not.toHaveClass('opacity-20')
+
     await user.click(vlan20)
     await user.unhover(vlan20)
     expect(vlan20).toHaveAttribute('aria-pressed', 'false')

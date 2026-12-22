@@ -121,6 +121,52 @@ describe('TopologyPage', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('combines usage groups across structured and free-text links with the link type filter', async () => {
+    const user = userEvent.setup()
+    mockApi({
+      ports: [
+        tofinoPort('p1', '1/0', 'nic-1'),
+        { ...tofinoPort('p2', '2/0', 'nic-2'), comment: 'all' },
+        {
+          ...tofinoPort('p3', '3/0', ''),
+          peer_nic_id: null,
+          peer_nic_server_id: null,
+          peer_text: 'Edge router',
+          comment: 'Uplink',
+        },
+      ],
+    })
+    renderPage()
+
+    const dpdk = await screen.findByRole('button', { name: 'DPDK' })
+    const uplink = screen.getByRole('button', { name: 'Uplink' })
+    const usage = screen.getByRole('combobox', { name: 'Usage' })
+    await user.click(dpdk)
+    expect(screen.getByText('1 shown')).toBeInTheDocument()
+    await user.keyboard('{Shift>}')
+    await user.click(uplink)
+    await user.keyboard('{/Shift}')
+    expect(dpdk).toHaveAttribute('aria-pressed', 'true')
+    expect(uplink).toHaveAttribute('aria-pressed', 'true')
+    expect(usage).toHaveDisplayValue('2 groups selected')
+    expect(screen.getByText('2 shown')).toBeInTheDocument()
+    expect(screen.getByText(/Edge router/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'DPDK' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'all' })).not.toBeInTheDocument()
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Link type' }), 'server')
+    expect(screen.getByText('1 shown')).toBeInTheDocument()
+    expect(screen.queryByText(/Edge router/)).not.toBeInTheDocument()
+    await user.selectOptions(usage, 'All usage groups')
+    expect(screen.getByText('2 shown')).toBeInTheDocument()
+    expect(dpdk).toHaveAttribute('aria-pressed', 'false')
+    expect(uplink).toHaveAttribute('aria-pressed', 'false')
+
+    await user.selectOptions(usage, screen.getByRole('option', { name: 'all' }))
+    expect(screen.getByText('1 shown')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'all' })).toBeInTheDocument()
+  })
+
   it('separates endpoint hover, node hover, pinning, and port editing', async () => {
     const user = userEvent.setup()
     const ports = [

@@ -13,6 +13,7 @@ import {
   createUsageColorMap,
   FACEPLATE_COMMENT_COLORS,
 } from '../lib/usageColors'
+import { useGroupSelection } from '../lib/useGroupSelection'
 
 export function TofinosPage() {
   const { data, isLoading: tofinosLoading } = useTofinos()
@@ -20,8 +21,7 @@ export function TofinosPage() {
   const { data: serversData } = useServers()
   const { data: me } = useMe()
   const [editPort, setEditPort] = useState<TofinoPort | null>(null)
-  const [hoveredComment, setHoveredComment] = useState<string | null>(null)
-  const [selectedComment, setSelectedComment] = useState<string | null>(null)
+  const commentSelection = useGroupSelection()
   const ports = portsData?.ports ?? []
   const tofinos = orderTofinos(data?.tofinos ?? [])
   const isAdmin = me?.user?.is_admin ?? false
@@ -95,15 +95,7 @@ export function TofinosPage() {
                   chip={tofino.chip}
                   ports={tofinoPorts}
                   commentColors={commentColors}
-                  activeCommentKey={hoveredComment ?? selectedComment}
-                  selectedCommentKey={selectedComment}
-                  onCommentHover={setHoveredComment}
-                  onCommentSelect={(key) => {
-                    setHoveredComment(null)
-                    setSelectedComment((current) =>
-                      current === key ? null : key,
-                    )
-                  }}
+                  commentSelection={commentSelection}
                   onPortClick={isAdmin ? setEditPort : undefined}
                 />
               </section>

@@ -137,7 +137,7 @@ describe('TofinosPage', () => {
     expect(screen.getByDisplayValue('400')).toBeInTheDocument()
   })
 
-  it('highlights a hovered or pinned comment group across all Tofinos', async () => {
+  it('previews and pins multiple comment groups across all Tofinos', async () => {
     const user = userEvent.setup()
     const ports = [
       { ...donniePort, comment: 'Fabric uplink' },
@@ -199,6 +199,33 @@ describe('TofinosPage', () => {
       expect(legend).toHaveAttribute('aria-pressed', 'true')
     }
 
+    const generator = screen.getByRole('button', {
+      name: 'Comment group: Packet generator',
+    })
+    await user.hover(generator)
+    expect(donnie).toHaveAttribute('data-comment-highlighted', 'true')
+    expect(frank).toHaveAttribute('data-comment-highlighted', 'true')
+    expect(generator).toHaveAttribute('aria-pressed', 'false')
+
+    await user.keyboard('{Shift>}')
+    await user.click(generator)
+    await user.unhover(generator)
+    expect(generator).toHaveAttribute('aria-pressed', 'true')
+    expect(donnie).toHaveAttribute('data-comment-highlighted', 'true')
+    expect(carrie).toHaveAttribute('data-comment-highlighted', 'true')
+    expect(frank).toHaveAttribute('data-comment-highlighted', 'true')
+
+    await user.click(fabricLegends[1])
+    await user.keyboard('{/Shift}')
+    for (const legend of fabricLegends) {
+      expect(legend).toHaveAttribute('aria-pressed', 'false')
+    }
+    expect(donnie).toHaveAttribute('data-comment-highlighted', 'false')
+    expect(carrie).toHaveAttribute('data-comment-highlighted', 'false')
+    expect(frank).toHaveAttribute('data-comment-highlighted', 'true')
+
+    await user.click(fabricLegends[0])
+    expect(frank).toHaveAttribute('data-comment-highlighted', 'false')
     await user.click(fabricLegends[0])
     expect(donnie).not.toHaveAttribute('data-comment-highlighted')
   })
